@@ -106,7 +106,7 @@ class LocalSTT:
         segments, info = self._model.transcribe(
             audio,
             language=lang_hint,
-            beam_size=1,
+            beam_size=2,
             best_of=1,
             vad_filter=False,  # Já filtramos via Silero VAD em tempo real
             condition_on_previous_text=False,

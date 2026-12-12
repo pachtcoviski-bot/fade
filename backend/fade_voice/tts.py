@@ -1,4 +1,4 @@
-"""Motor TTS da Fade: Piper PT-BR Dii-High (~130ms 100% local) + Vozes Neurais + Kokoro + Lip-Sync."""
+"""Motor TTS da Fade: Helena & Dii PT-BR (~110ms 100% local) + Thalita 23 Neural (IPv4) + Kokoro + Lip-Sync."""
 
 from __future__ import annotations
 
@@ -6,10 +6,12 @@ import asyncio
 import io
 import queue
 import re
+import socket
 import threading
 from pathlib import Path
 from typing import Callable, Dict, Optional, Tuple
 
+import aiohttp
 import av
 import edge_tts
 import numpy as np
@@ -20,37 +22,37 @@ from piper.config import SynthesisConfig
 
 from fade_core.config import PROJECT_ROOT
 
+PIPER_HELENA_PATH = PROJECT_ROOT / "models" / "tts" / "piper-pt_BR-helena-medium" / "pt_BR-helena-medium.onnx"
 PIPER_DII_PATH = PROJECT_ROOT / "models" / "tts" / "vits-piper-pt_BR-dii-high" / "pt_BR-dii-high.onnx"
 KOKORO_MODEL_PATH = PROJECT_ROOT / "models" / "tts" / "kokoro-v1.0.onnx"
 KOKORO_VOICES_PATH = PROJECT_ROOT / "models" / "tts" / "voices-v1.0.bin"
 
-# Perfis de voz disponíveis no Dashboard (todos R$ 0)
 VOICE_PRESETS: Dict[str, Dict[str, str]] = {
-    "dii_turbo": {
-        "label": "Dii 23 Turbo (100% Local · ~130ms)",
-        "engine": "piper",
-        "voice": "pt_BR-dii-high",
-        "length_scale": "0.92",
-    },
-    "dii_suave": {
-        "label": "Dii Suave (100% Local · ~130ms)",
-        "engine": "piper",
-        "voice": "pt_BR-dii-high",
-        "length_scale": "1.02",
+    "helena_23": {
+        "label": "Helena 23 (100% Local · ~110ms)",
+        "engine": "piper_helena",
+        "voice": "pt_BR-helena-medium",
+        "length_scale": "0.94",
     },
     "thalita_23": {
-        "label": "Thalita 23 (Neural Nuvem · +lenta)",
+        "label": "Thalita 23 (Neural Super Humana · IPv4)",
         "engine": "edge",
         "voice": "pt-BR-ThalitaMultilingualNeural",
         "rate": "+8%",
-        "pitch": "+3Hz",
+        "pitch": "+2Hz",
+    },
+    "dii_turbo": {
+        "label": "Dii 23 Turbo (100% Local · ~130ms)",
+        "engine": "piper_dii",
+        "voice": "pt_BR-dii-high",
+        "length_scale": "0.92",
     },
     "francisca_jovem": {
-        "label": "Francisca Jovem (Neural Nuvem)",
+        "label": "Francisca Jovem (Neural · IPv4)",
         "engine": "edge",
         "voice": "pt-BR-FranciscaNeural",
         "rate": "+8%",
-        "pitch": "+6Hz",
+        "pitch": "+5Hz",
     },
     "kokoro_local": {
         "label": "Kokoro Multilíngue (100% Local)",
@@ -71,7 +73,6 @@ _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?…\n])\s+")
 
 
 def _decode_mp3_bytes(mp3_bytes: bytes) -> Tuple[np.ndarray, int]:
-    """Decodifica MP3 em memória via PyAV (sem arquivo temporário) para float32 mono."""
     container = av.open(io.BytesIO(mp3_bytes), format="mp3")
     stream = container.streams.audio[0]
     sr = int(stream.rate or 24000)
@@ -88,7 +89,7 @@ def _decode_mp3_bytes(mp3_bytes: bytes) -> Tuple[np.ndarray, int]:
 
 
 class SentenceSplitter:
-    """Fatia tokens em streaming para cláusulas curtas faláveis com latência mínima (~1s)."""
+    """Fatia tokens em streaming para cláusulas curtas faláveis com latência mínima."""
 
     def __init__(self, min_chars: int = 14) -> None:
         self._buf = ""
@@ -107,8 +108,7 @@ class SentenceSplitter:
                     self._first_emitted = True
             self._buf = parts[-1]
         else:
-            # Para a PRIMEIRA frase, libera já na primeira vírgula/pausa acima de 20 chars para falar em ~1s!
-            limit = 24 if not self._first_emitted else 85
+            limit = 26 if not self._first_emitted else 85
             if len(self._buf) >= limit and any(sep in self._buf for sep in (", ", " — ", "; ", " - ")):
                 for sep in (" — ", "; ", ", ", " - "):
                     idx = self._buf.rfind(sep)
@@ -126,54 +126,44 @@ class SentenceSplitter:
 
 
 class LocalTTS:
-    """
-    Motor TTS ultrarrápido da Fade:
-    - Padrão ('dii_turbo'): Piper pt_BR-dii-high local (~130ms, 100% offline, voz feminina jovem PT-BR).
-    - Para EN/FR/JA ou fallback: Kokoro-82M local ou Edge Neural se selecionado no Dashboard.
-    - Envia RMS em 30fps para o lip-sync do avatar 3D + borda LED RGB e corta em <35ms no barge-in.
-    """
-
     def __init__(
         self,
         model_path: Path | None = None,
         voices_path: Path | None = None,
         speed: float = 1.05,
         default_lang: str = "pt-br",
-        voice_preset: str = "dii_turbo",
+        voice_preset: str = "helena_23",
         on_audio_level: Optional[Callable[[float], None]] = None,
     ) -> None:
         self.model_path = model_path or KOKORO_MODEL_PATH
         self.voices_path = voices_path or KOKORO_VOICES_PATH
         self.speed = speed
         self.default_lang = default_lang
-        self.voice_preset = voice_preset if voice_preset in VOICE_PRESETS else "dii_turbo"
+        self.voice_preset = voice_preset if voice_preset in VOICE_PRESETS else "helena_23"
         self.on_audio_level = on_audio_level
 
-        self._piper: Optional[PiperVoice] = None
+        self._piper_voices: Dict[str, PiperVoice] = {}
         self._kokoro: Optional[Kokoro] = None
         self._stop_event = threading.Event()
         self._speaking = threading.Event()
         self._lock = threading.Lock()
 
-        # Pré-carrega o Piper Dii-High na inicialização para zero atraso na primeira fala
-        if self.voice_preset.startswith("dii_") and PIPER_DII_PATH.exists():
-            self._ensure_piper()
+        if self.voice_preset == "helena_23" and PIPER_HELENA_PATH.exists():
+            self._ensure_piper("helena", PIPER_HELENA_PATH)
+        elif self.voice_preset == "dii_turbo" and PIPER_DII_PATH.exists():
+            self._ensure_piper("dii", PIPER_DII_PATH)
 
-    def _ensure_piper(self) -> PiperVoice:
-        if self._piper is None:
-            if not PIPER_DII_PATH.exists():
-                raise FileNotFoundError(f"Modelo Piper PT-BR não encontrado: {PIPER_DII_PATH}")
-            self._piper = PiperVoice.load(str(PIPER_DII_PATH))
-            # Aquece sessão ONNX
-            list(self._piper.synthesize("Ok."))
-        return self._piper
+    def _ensure_piper(self, key: str, path: Path) -> PiperVoice:
+        if key not in self._piper_voices:
+            if not path.exists():
+                raise FileNotFoundError(f"Modelo Piper não encontrado: {path}")
+            v = PiperVoice.load(str(path))
+            list(v.synthesize("Ok."))
+            self._piper_voices[key] = v
+        return self._piper_voices[key]
 
     def _ensure_kokoro(self) -> Kokoro:
         if self._kokoro is None:
-            if not self.model_path.exists() or not self.voices_path.exists():
-                raise FileNotFoundError(
-                    f"Arquivos do Kokoro TTS não encontrados em {self.model_path.parent}"
-                )
             self._kokoro = Kokoro(str(self.model_path), str(self.voices_path))
         return self._kokoro
 
@@ -181,8 +171,10 @@ class LocalTTS:
         if preset_id not in VOICE_PRESETS:
             raise ValueError(f"Preset de voz inválido: {preset_id}")
         self.voice_preset = preset_id
-        if preset_id.startswith("dii_"):
-            self._ensure_piper()
+        if preset_id == "helena_23" and PIPER_HELENA_PATH.exists():
+            self._ensure_piper("helena", PIPER_HELENA_PATH)
+        elif preset_id == "dii_turbo" and PIPER_DII_PATH.exists():
+            self._ensure_piper("dii", PIPER_DII_PATH)
         return {"preset": preset_id, **VOICE_PRESETS[preset_id]}
 
     @property
@@ -196,8 +188,8 @@ class LocalTTS:
         short = key.split("-")[0]
         return LANGUAGE_VOICE_MAP.get(short, ("pf_dora", "pt-br"))
 
-    def _synthesize_piper(self, text: str, length_scale: float = 0.92) -> Tuple[np.ndarray, int]:
-        voice = self._ensure_piper()
+    def _synthesize_piper(self, key: str, path: Path, text: str, length_scale: float = 0.94) -> Tuple[np.ndarray, int]:
+        voice = self._ensure_piper(key, path)
         syn_cfg = SynthesisConfig(length_scale=length_scale, noise_scale=0.667, noise_w_scale=0.8)
         chunks = list(voice.synthesize(text, syn_config=syn_cfg))
         if not chunks:
@@ -208,21 +200,26 @@ class LocalTTS:
 
     def _synthesize_edge(self, text: str, preset: Dict[str, str]) -> Tuple[np.ndarray, int]:
         async def _fetch() -> bytes:
-            comm = edge_tts.Communicate(
-                text,
-                voice=preset["voice"],
-                rate=preset.get("rate", "+8%"),
-                pitch=preset.get("pitch", "+3Hz"),
-            )
-            buf = bytearray()
-            async for chunk in comm.stream():
-                if chunk.get("type") == "audio":
-                    buf.extend(chunk["data"])
-            return bytes(buf)
+            connector = aiohttp.TCPConnector(family=socket.AF_INET)
+            try:
+                comm = edge_tts.Communicate(
+                    text,
+                    voice=preset["voice"],
+                    rate=preset.get("rate", "+8%"),
+                    pitch=preset.get("pitch", "+2Hz"),
+                    connector=connector,
+                )
+                buf = bytearray()
+                async for chunk in comm.stream():
+                    if chunk.get("type") == "audio":
+                        buf.extend(chunk["data"])
+                return bytes(buf)
+            finally:
+                await connector.close()
 
         loop = asyncio.new_event_loop()
         try:
-            mp3_bytes = loop.run_until_complete(asyncio.wait_for(_fetch(), timeout=6.0))
+            mp3_bytes = loop.run_until_complete(asyncio.wait_for(_fetch(), timeout=7.0))
         finally:
             loop.close()
 
@@ -242,14 +239,17 @@ class LocalTTS:
         return np.asarray(samples, dtype=np.float32), int(sample_rate)
 
     def synthesize(self, text: str, lang: str = "pt-br") -> Tuple[np.ndarray, int]:
-        """Gera áudio float32 com foco em latência mínima (~130ms local)."""
-        preset = VOICE_PRESETS.get(self.voice_preset, VOICE_PRESETS["dii_turbo"])
+        preset = VOICE_PRESETS.get(self.voice_preset, VOICE_PRESETS["helena_23"])
         short_lang = (lang or "pt").lower().split("-")[0]
 
-        # Se o idioma for EN/FR/JA e o preset for Piper PT-BR, usa Kokoro multilíngue automaticamente
-        if preset["engine"] == "piper":
+        if preset["engine"] == "piper_helena":
+            if short_lang == "pt" and PIPER_HELENA_PATH.exists():
+                return self._synthesize_piper("helena", PIPER_HELENA_PATH, text, float(preset.get("length_scale", "0.94")))
+            return self._synthesize_kokoro(text, lang=lang)
+
+        if preset["engine"] == "piper_dii":
             if short_lang == "pt" and PIPER_DII_PATH.exists():
-                return self._synthesize_piper(text, length_scale=float(preset.get("length_scale", "0.92")))
+                return self._synthesize_piper("dii", PIPER_DII_PATH, text, float(preset.get("length_scale", "0.92")))
             return self._synthesize_kokoro(text, lang=lang)
 
         if preset["engine"] == "edge":
@@ -257,14 +257,13 @@ class LocalTTS:
                 return self._synthesize_edge(text, preset)
             except Exception as exc:
                 print(f"[TTS] Fallback local ativado ({exc})")
-                if short_lang == "pt" and PIPER_DII_PATH.exists():
-                    return self._synthesize_piper(text)
+                if short_lang == "pt" and PIPER_HELENA_PATH.exists():
+                    return self._synthesize_piper("helena", PIPER_HELENA_PATH, text)
                 return self._synthesize_kokoro(text, lang=lang)
 
         return self._synthesize_kokoro(text, lang=lang)
 
     def stop_immediately(self) -> None:
-        """Corta a fala da Fade na hora (barge-in / emergência)."""
         self._stop_event.set()
         try:
             sd.stop()
@@ -277,7 +276,6 @@ class LocalTTS:
                 pass
 
     def speak_blocking(self, text: str, lang: str = "pt-br") -> bool:
-        """Sintetiza e toca em blocos de ~33ms para lip-sync e interrupção rápida."""
         clean = text.strip()
         if not clean:
             return True
@@ -319,8 +317,6 @@ class LocalTTS:
 
 
 class StreamingSpeechQueue:
-    """Fila assíncrona que sintetiza e toca frases enquanto o LLM ainda gera o restante."""
-
     def __init__(self, tts: LocalTTS) -> None:
         self.tts = tts
         self._q: "queue.Queue[Optional[Tuple[str, str]]]" = queue.Queue()

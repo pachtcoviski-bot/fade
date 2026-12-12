@@ -150,6 +150,9 @@ function connectWs() {
       if (msg.type === "state") {
         $("state-label").textContent = msg.state;
         $("pill-state").className = msg.state === "idle" ? "pill" : "pill ok";
+        if (window.fadeDesktop && window.fadeDesktop.syncRgbState) {
+          window.fadeDesktop.syncRgbState(msg.state);
+        }
         privateMode = Boolean(msg.private_mode);
         dryRun = Boolean(msg.dry_run);
         $("btn-private").className = privateMode ? "active" : "";

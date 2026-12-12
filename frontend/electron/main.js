@@ -1,22 +1,20 @@
 const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage } = require("electron");
 const path = require("path");
 
-// Garante transparência suave e WebGL acelerado na RX 580
-app.commandLine.appendSwitch("enable-transparent-visuals");
-
-let rgbWin = null;
+let rgbStrips = []; // 4 barras nativas de 5px (topo, direita, baixo, esquerda)
 let avatarWin = null;
 let dashboardWin = null;
 let tray = null;
 let isQuitting = false;
+let rgbOverrideTimer = null;
 
 const state = {
   avatarVisible: true,
   rgbVisible: true,
+  currentRgbState: "idle",
 };
 
 function createFadeIcon() {
-  // Ícone vetorial SVG simples em neon ciano/violeta para barra de tarefas e bandeja
   const svg = `
     <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
       <defs>
@@ -33,39 +31,78 @@ function createFadeIcon() {
   );
 }
 
-function createRgbBorderWindow() {
-  const display = screen.getPrimaryDisplay();
-  const { x, y, width, height } = display.bounds;
+function getStripSpecs() {
+  const { x, y, width, height } = screen.getPrimaryDisplay().bounds;
+  const T = 5; // 5px exatos nas 4 bordas do monitor
+  return [
+    { name: "top",    x,              y,               width, height: T, orient: "h" },
+    { name: "bottom", x,              y: y + height - T, width, height: T, orient: "h" },
+    { name: "left",   x,              y,               width: T, height, orient: "v" },
+    { name: "right",  x: x + width - T, y,             width: T, height, orient: "v" },
+  ];
+}
 
-  rgbWin = new BrowserWindow({
-    x,
-    y,
-    width,
-    height,
-    transparent: true,
-    backgroundColor: "#00000000",
-    frame: false,
-    alwaysOnTop: true,
-    skipTaskbar: true,
-    focusable: false,
-    resizable: false,
-    movable: false,
-    hasShadow: false,
-    webPreferences: {
-      preload: path.join(__dirname, "preload.js"),
-      contextIsolation: true,
-      nodeIntegration: false,
-    },
+function createRgbBorderStrips() {
+  const specs = getStripSpecs();
+  rgbStrips = specs.map((spec) => {
+    const win = new BrowserWindow({
+      x: spec.x,
+      y: spec.y,
+      width: spec.width,
+      height: spec.height,
+      transparent: false, // Janela sólida de 5px -> 100% imune ao bug DWM transparente do Windows 11!
+      backgroundColor: "#00f5ff",
+      frame: false,
+      alwaysOnTop: true,
+      skipTaskbar: true,
+      focusable: false,
+      resizable: false,
+      movable: false,
+      hasShadow: false,
+      show: false,
+      webPreferences: {
+        preload: path.join(__dirname, "preload.js"),
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
+    });
+
+    win.setAlwaysOnTop(true, "screen-saver", 2);
+    win.setIgnoreMouseEvents(true, { forward: false });
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    win.loadFile(path.join(__dirname, "../src/rgb_strip.html"), {
+      query: { orient: spec.orient },
+    });
+    return win;
   });
 
-  rgbWin.setAlwaysOnTop(true, "screen-saver", 1);
-  rgbWin.setIgnoreMouseEvents(true, { forward: false });
-  rgbWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  rgbWin.loadFile(path.join(__dirname, "../src/rgb_border.html"));
-  rgbWin.once("ready-to-show", () => {
-    rgbWin.setBounds({ x, y, width, height });
-    rgbWin.showInactive();
-  });
+  // Mostra um pulso RGB de 3 segundos ao abrir para confirmar visualmente nos 4 lados do monitor
+  setTimeout(() => {
+    applyRgbState("thinking", true);
+    setTimeout(() => {
+      if (!rgbOverrideTimer && state.currentRgbState === "thinking") {
+        applyRgbState("idle", true);
+      }
+    }, 3000);
+  }, 600);
+}
+
+function applyRgbState(newState, force = false) {
+  if (!force && rgbOverrideTimer) return;
+  state.currentRgbState = newState || "idle";
+  const shouldShow = state.rgbVisible && state.currentRgbState !== "idle";
+
+  for (const win of rgbStrips) {
+    if (!win || win.isDestroyed()) continue;
+    if (shouldShow) {
+      win.webContents.send("rgb:override-state", state.currentRgbState);
+      win.setOpacity(state.currentRgbState === "private" ? 0.65 : 0.96);
+      if (!win.isVisible()) win.showInactive();
+      win.setAlwaysOnTop(true, "screen-saver", 2);
+    } else {
+      if (win.isVisible()) win.hide();
+    }
+  }
 }
 
 function createAvatarWindow() {
@@ -92,14 +129,12 @@ function createAvatarWindow() {
   });
 
   avatarWin.setAlwaysOnTop(true, "floating");
-  // Começa deixando cliques vazarem nas áreas transparentes; o renderer alterna ao passar o mouse na personagem
   avatarWin.setIgnoreMouseEvents(true, { forward: true });
   avatarWin.loadFile(path.join(__dirname, "../src/avatar.html"));
 }
 
 function createDashboardWindow() {
   const icon = createFadeIcon();
-
   dashboardWin = new BrowserWindow({
     width: 1080,
     height: 700,
@@ -141,14 +176,8 @@ function createTray() {
         }
       },
     },
-    {
-      label: "Mostrar / Ocultar Mini Humana 3D",
-      click: () => toggleAvatar(),
-    },
-    {
-      label: "Ligar / Desligar Borda LED RGB",
-      click: () => toggleRgb(),
-    },
+    { label: "Mostrar / Ocultar Mini Humana 3D", click: () => toggleAvatar() },
+    { label: "Ligar / Desligar Borda LED RGB", click: () => toggleRgb() },
     { type: "separator" },
     {
       label: "Encerrar Fade Desktop",
@@ -170,7 +199,7 @@ function createTray() {
 
 function toggleAvatar() {
   state.avatarVisible = !state.avatarVisible;
-  if (avatarWin) {
+  if (avatarWin && !avatarWin.isDestroyed()) {
     if (state.avatarVisible) avatarWin.showInactive();
     else avatarWin.hide();
   }
@@ -179,10 +208,7 @@ function toggleAvatar() {
 
 function toggleRgb() {
   state.rgbVisible = !state.rgbVisible;
-  if (rgbWin) {
-    if (state.rgbVisible) rgbWin.showInactive();
-    else rgbWin.hide();
-  }
+  applyRgbState(state.currentRgbState, true);
   return state.rgbVisible;
 }
 
@@ -200,6 +226,11 @@ function registerIpc() {
     }
   });
 
+  // Recebe eventos de estado em tempo real do Dashboard/Avatar WS para acender/apagar as 4 barras RGB
+  ipcMain.on("rgb:sync-state", (_evt, st) => {
+    applyRgbState(st, false);
+  });
+
   ipcMain.handle("ui:toggle-avatar", () => toggleAvatar());
   ipcMain.handle("ui:toggle-rgb", () => toggleRgb());
   ipcMain.handle("ui:reset-avatar-pos", () => {
@@ -211,8 +242,16 @@ function registerIpc() {
   });
   ipcMain.handle("ui:get-state", () => ({ ...state }));
   ipcMain.handle("ui:test-rgb", (_evt, testState) => {
-    if (rgbWin && !rgbWin.isDestroyed()) {
-      rgbWin.webContents.send("rgb:override-state", testState);
+    if (rgbOverrideTimer) clearTimeout(rgbOverrideTimer);
+    if (testState === "idle") {
+      rgbOverrideTimer = null;
+      applyRgbState("idle", true);
+    } else {
+      applyRgbState(testState, true);
+      rgbOverrideTimer = setTimeout(() => {
+        rgbOverrideTimer = null;
+        applyRgbState("idle", true);
+      }, 6000);
     }
     return true;
   });
@@ -226,15 +265,19 @@ function registerIpc() {
 
 app.whenReady().then(() => {
   registerIpc();
-  createRgbBorderWindow();
+  createRgbBorderStrips();
   createAvatarWindow();
   createDashboardWindow();
   createTray();
 
   screen.on("display-metrics-changed", () => {
-    if (rgbWin && !rgbWin.isDestroyed()) {
-      rgbWin.setBounds(screen.getPrimaryDisplay().bounds);
-    }
+    const specs = getStripSpecs();
+    rgbStrips.forEach((win, idx) => {
+      if (win && !win.isDestroyed() && specs[idx]) {
+        const s = specs[idx];
+        win.setBounds({ x: s.x, y: s.y, width: s.width, height: s.height });
+      }
+    });
   });
 });
 

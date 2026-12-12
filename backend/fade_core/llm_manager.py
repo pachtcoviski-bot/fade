@@ -112,8 +112,10 @@ class LocalLlmManager:
             "messages": messages,
             "stream": True,
             "cache_prompt": True,
-            "temperature": temperature if not deep_think else 0.6,
-            "top_p": 0.9,
+            "temperature": 0.65 if not deep_think else 0.55,
+            "top_p": 0.88,
+            "repeat_penalty": 1.15,
+            "presence_penalty": 0.55,
             "max_tokens": max_tokens if not deep_think else max(max_tokens, 1024),
             "chat_template_kwargs": {
                 "enable_thinking": bool(deep_think),

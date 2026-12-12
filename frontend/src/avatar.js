@@ -266,6 +266,9 @@ function connectWs() {
       const msg = JSON.parse(evt.data);
       if (msg.type === "state") {
         currentState = msg.state || "idle";
+        if (window.fadeDesktop && window.fadeDesktop.syncRgbState) {
+          window.fadeDesktop.syncRgbState(currentState);
+        }
         if (msg.emotion) targetEmotion = msg.emotion;
         if (currentState === "listening") showBadge("Ouvindo TK...");
         else if (currentState === "thinking") {

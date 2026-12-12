@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("fadeDesktop", {
   setIgnoreMouse: (ignore) => ipcRenderer.send("avatar:set-ignore-mouse", ignore),
   moveAvatarBy: (dx, dy) => ipcRenderer.send("avatar:move-by", dx, dy),
+  syncRgbState: (st) => ipcRenderer.send("rgb:sync-state", st),
   toggleAvatar: () => ipcRenderer.invoke("ui:toggle-avatar"),
   toggleRgb: () => ipcRenderer.invoke("ui:toggle-rgb"),
   resetAvatarPos: () => ipcRenderer.invoke("ui:reset-avatar-pos"),

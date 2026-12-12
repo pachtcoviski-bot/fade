@@ -29,7 +29,7 @@
     },
     "tts": {
       "engine": "piper_local",
-      "voice_preset": "dii_turbo",
+      "voice_preset": "helena_23",
       "fallback_engine": "kokoro",
       "models_dir": "E:\\fade\\models\\tts"
     }
