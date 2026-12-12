@@ -18,7 +18,7 @@
     "emergency_stop_phrases": ["fade pare tudo", "pare tudo agora", "para tudo fade"],
     "barge_in_enabled": true,
     "speaker_verification_required": true,
-    "speaker_similarity_threshold": 0.72,
+    "speaker_similarity_threshold": 0.50,
     "target_latency_sec": 2.5,
     "stt": {
       "engine": "faster-whisper",

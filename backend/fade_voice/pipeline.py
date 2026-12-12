@@ -118,11 +118,13 @@ class FadeVoicePipeline:
             if not self.speaker.is_enrolled:
                 self.speaker.reload()
             if self.speaker.is_enrolled:
+                dur_s = len(samples) / float(SAMPLE_RATE)
+                lim = self.speaker.short_threshold if dur_s < 2.2 else self.speaker.threshold
                 is_tk, score = await asyncio.to_thread(self.speaker.verify, samples, SAMPLE_RATE)
                 if not is_tk:
-                    print(f"[BIOMETRIA] Voz ignorada (não é o TK | score={score:.3f} < {self.speaker.threshold:.2f})")
+                    print(f"[BIOMETRIA] Voz ignorada ({dur_s:.1f}s | score={score:.3f} < limiar={lim:.2f})")
                     return
-                print(f"[BIOMETRIA] TK verificado (score={score:.3f})")
+                print(f"[BIOMETRIA] TK verificado ({dur_s:.1f}s | score={score:.3f} >= limiar={lim:.2f})")
             else:
                 print("[BIOMETRIA] AVISO: Voz do TK ainda não cadastrada (rode cadastrar_voz_tk.bat). Prosseguindo em modo aberto.")
 

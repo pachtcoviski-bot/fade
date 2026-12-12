@@ -19,12 +19,28 @@ PHRASES = [
 ]
 
 
+def trim_silence(audio: np.ndarray, threshold_ratio: float = 0.08) -> np.ndarray:
+    """Remove silêncio das pontas para alinhar o cadastro ao áudio recortado pelo Silero VAD."""
+    abs_a = np.abs(audio)
+    peak = float(np.max(abs_a)) if audio.size else 0.0
+    if peak < 1e-4:
+        return audio
+    mask = abs_a > (peak * threshold_ratio)
+    idx = np.where(mask)[0]
+    if idx.size < 3200:
+        return audio
+    pad = int(0.15 * SAMPLE_RATE)
+    start = max(0, int(idx[0]) - pad)
+    end = min(len(audio), int(idx[-1]) + pad)
+    return audio[start:end]
+
+
 def record_clip(seconds: float = 4.0) -> np.ndarray:
     print(f"   [GRAVANDO {seconds:.0f}s... fale agora!]")
     audio = sd.rec(int(seconds * SAMPLE_RATE), samplerate=SAMPLE_RATE, channels=1, dtype="float32")
     sd.wait()
     print("   [OK! Gravação capturada.]")
-    return audio.flatten()
+    return trim_silence(audio.flatten())
 
 
 def main() -> None:

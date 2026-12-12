@@ -24,12 +24,14 @@ class SpeakerVerifier:
         self,
         model_path: Path | None = None,
         voiceprint_path: Path | None = None,
-        threshold: float = 0.62,
+        threshold: float = 0.50,
+        short_threshold: float = 0.42,
         num_threads: int = 2,
     ) -> None:
         self.model_path = model_path or SPEAKER_MODEL_PATH
         self.voiceprint_path = voiceprint_path or VOICEPRINT_PATH
         self.threshold = threshold
+        self.short_threshold = short_threshold
 
         if not self.model_path.exists():
             raise FileNotFoundError(f"Modelo de biometria vocal não encontrado: {self.model_path}")
@@ -84,8 +86,9 @@ class SpeakerVerifier:
         # Mede consistência interna entre as gravações do próprio TK
         intra_scores = [float(np.dot(e, avg)) for e in embeddings]
         min_intra = min(intra_scores)
-        # Define limiar seguro calibrado com folga para variações naturais do microfone
-        suggested_threshold = round(max(0.55, min(0.72, min_intra - 0.14)), 2)
+        # Limiar equilibrado para WeSpeaker ResNet34 (frases curtas caem ~0.25-0.35 em relação a clipes de 4s)
+        suggested_threshold = round(max(0.45, min(0.55, min_intra - 0.30)), 2)
+        short_threshold = round(max(0.38, suggested_threshold - 0.08), 2)
 
         self.voiceprint_path.parent.mkdir(parents=True, exist_ok=True)
         np.save(str(self.voiceprint_path), avg.astype(np.float32))
@@ -94,30 +97,36 @@ class SpeakerVerifier:
             "samples": len(embeddings),
             "intra_scores": [round(s, 4) for s in intra_scores],
             "suggested_threshold": suggested_threshold,
+            "short_threshold": short_threshold,
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
         VOICEPRINT_META_PATH.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
         self._reference = avg
         self.threshold = suggested_threshold
+        self.short_threshold = short_threshold
         return meta
 
     def verify(self, audio_16k: np.ndarray, sample_rate: int = 16000) -> Tuple[bool, float]:
         """
         Compara a voz captada com a assinatura vocal do TK.
+        Ajusta o limiar para falas curtas (< 2.2s, como 'fala tu fade' ou 'fé fé').
         Retorna: (eh_o_tk, similaridade_cosseno).
         """
         if self._reference is None:
             return False, 0.0
-        # Se existir limiar calibrado no arquivo de metadados, usa-o
         if VOICEPRINT_META_PATH.exists():
             try:
                 meta = json.loads(VOICEPRINT_META_PATH.read_text(encoding="utf-8"))
                 self.threshold = float(meta.get("suggested_threshold", self.threshold))
+                self.short_threshold = float(meta.get("short_threshold", max(0.38, self.threshold - 0.08)))
             except Exception:
                 pass
+        samples = np.asarray(audio_16k, dtype=np.float32).flatten()
+        duration_sec = len(samples) / float(sample_rate)
+        active_threshold = self.short_threshold if duration_sec < 2.2 else self.threshold
         try:
-            emb = self.extract_embedding(audio_16k, sample_rate=sample_rate)
+            emb = self.extract_embedding(samples, sample_rate=sample_rate)
         except ValueError:
             return False, 0.0
         score = float(np.dot(emb, self._reference))
-        return score >= self.threshold, round(score, 4)
+        return score >= active_threshold, round(score, 4)
