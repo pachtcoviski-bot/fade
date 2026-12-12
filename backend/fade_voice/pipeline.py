@@ -74,9 +74,11 @@ class FadeVoicePipeline:
         print("[VOZ] Carregando STT local (faster-whisper)...")
         self.stt = LocalSTT(cfg.voice.stt, cfg.voice)
 
-        print(f"[VOZ] Carregando TTS ({cfg.voice.tts.voice_preset} + fallback offline Kokoro)...")
+        print(f"[VOZ] Carregando TTS ({cfg.voice.tts.voice_preset} + fallback offline Helena/Kokoro)...")
         self.tts = LocalTTS(
             voice_preset=cfg.voice.tts.voice_preset,
+            elevenlabs_voice_id=cfg.voice.tts.elevenlabs_voice_id,
+            elevenlabs_model_id=cfg.voice.tts.elevenlabs_model_id,
             on_audio_level=self._on_tts_audio_level,
         )
 

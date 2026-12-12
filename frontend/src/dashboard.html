@@ -269,15 +269,28 @@
     <button id="btn-reset-pos">📍 Resetar Posição 3D</button>
     <button id="btn-private">🕶️ Modo Privado</button>
     <button id="btn-dryrun">🧪 Modo Dry-Run</button>
-    <select id="voice-preset" title="Escolher voz da Fade">
-      <option value="helena_23">Helena 23 (Local · ~110ms)</option>
-      <option value="thalita_23">Thalita 23 (Super Humana · IPv4)</option>
-      <option value="dii_turbo">Dii 23 Turbo (Local · ~130ms)</option>
-      <option value="francisca_jovem">Francisca Jovem (Neural · IPv4)</option>
-      <option value="kokoro_local">Kokoro Multilíngue (Local)</option>
+    <select id="voice-preset" title="Escolher motor de voz da Fade">
+      <option value="elevenlabs">ElevenLabs Flash v2.5 (Humana)</option>
+      <option value="helena_23">Helena 23 (Offline · ~160ms)</option>
+      <option value="thalita_23">Thalita 23 (Edge · IPv4)</option>
+      <option value="dii_turbo">Dii 23 Turbo (Offline · ~130ms)</option>
+      <option value="kokoro_local">Kokoro Multilíngue (Offline)</option>
     </select>
+    <button id="btn-el-config">🔑 ElevenLabs</button>
     <button id="btn-test-voice">🔊 Ouvir Voz</button>
     <button id="btn-stop" class="danger">⛔ PARAR TUDO</button>
+  </div>
+
+  <div id="el-panel" class="controls-bar" style="display:none; background: rgba(124, 58, 237, 0.14); border-bottom: 1px solid rgba(168,85,247,0.35);">
+    <span style="font-size:12px; color:#d8b4fe; font-weight:600;">ElevenLabs:</span>
+    <input id="el-key" type="password" placeholder="Cole sua API Key do ElevenLabs (salva no Cofre do Windows)" style="width:270px; background:#0b1120; color:#e2e8f0; border:1px solid rgba(168,85,247,0.4); border-radius:8px; padding:6px 10px; font-size:12px;" />
+    <select id="el-voice-select" style="max-width:250px;">
+      <option value="cgSgspJ2msm6clMCkdW9">Jessica (Padrão Jovem Multilíngue)</option>
+    </select>
+    <input id="el-voice-id" type="text" placeholder="ou cole um Voice ID personalizado" style="width:200px;" />
+    <button id="btn-el-save" class="primary">Salvar & Ativar</button>
+    <button id="btn-el-load">↻ Carregar Minhas Vozes</button>
+    <span id="el-status" style="font-size:12px; color:#94a3b8;"></span>
   </div>
 
   <main>

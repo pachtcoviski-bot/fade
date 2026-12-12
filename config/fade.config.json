@@ -28,9 +28,11 @@
       "models_dir": "E:\\fade\\models\\stt"
     },
     "tts": {
-      "engine": "piper_local",
-      "voice_preset": "helena_23",
-      "fallback_engine": "kokoro",
+      "engine": "elevenlabs",
+      "voice_preset": "elevenlabs",
+      "elevenlabs_voice_id": "cgSgspJ2msm6clMCkdW9",
+      "elevenlabs_model_id": "eleven_flash_v2_5",
+      "fallback_engine": "piper_helena",
       "models_dir": "E:\\fade\\models\\tts"
     }
   },

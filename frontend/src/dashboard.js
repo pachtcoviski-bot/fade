@@ -48,6 +48,13 @@ async function refreshStatus() {
     if (vstat.voice_preset && $("voice-preset")) {
       $("voice-preset").value = vstat.voice_preset;
     }
+    if ($("btn-el-config")) {
+      $("btn-el-config").textContent = vstat.elevenlabs_configured ? "🔑 ElevenLabs ✓" : "🔑 Configurar ElevenLabs";
+      $("btn-el-config").className = vstat.elevenlabs_configured ? "active" : "";
+    }
+    if (vstat.elevenlabs_voice_id && $("el-voice-id") && !$("el-voice-id").value) {
+      $("el-voice-id").placeholder = `Voice ID atual: ${vstat.elevenlabs_voice_id}`;
+    }
 
     privateMode = Boolean(health.state.private_mode);
     dryRun = Boolean(health.state.dry_run);
@@ -263,12 +270,55 @@ $("voice-preset").onchange = async () => {
   });
 };
 
+$("btn-el-config").onclick = () => {
+  const panel = $("el-panel");
+  const show = panel.style.display === "none";
+  panel.style.display = show ? "flex" : "none";
+  if (show) loadElevenLabsVoices();
+};
+
+async function loadElevenLabsVoices() {
+  try {
+    const res = await fetch(`${API}/voice/elevenlabs/voices`);
+    if (!res.ok) return;
+    const data = await res.json();
+    const sel = $("el-voice-select");
+    if (!data.voices || !data.voices.length) return;
+    sel.innerHTML = "";
+    for (const v of data.voices) {
+      const opt = document.createElement("option");
+      opt.value = v.voice_id;
+      opt.textContent = v.description ? `${v.name} (${v.description})` : v.name;
+      sel.appendChild(opt);
+    }
+    $("el-status").textContent = `${data.voices.length} vozes carregadas`;
+  } catch {}
+}
+
+$("btn-el-load").onclick = loadElevenLabsVoices;
+
+$("btn-el-save").onclick = async () => {
+  const apiKey = $("el-key").value.trim();
+  const customId = $("el-voice-id").value.trim();
+  const voiceId = customId || $("el-voice-select").value;
+  $("el-status").textContent = "Salvando no Cofre do Windows...";
+  const res = await fetch(`${API}/voice/elevenlabs/config`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ api_key: apiKey || null, voice_id: voiceId }),
+  }).then((r) => r.json());
+  $("el-key").value = "";
+  $("el-status").textContent = res.configured ? "Salvo e ativo! Clique em Ouvir Voz." : "Chave ainda não informada.";
+  refreshStatus();
+  if (res.configured) loadElevenLabsVoices();
+};
+
 $("btn-test-voice").onclick = async () => {
   await fetch(`${API}/voice/speak`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      text: "E aí, TK! Agora sim, mano, voz nova calibrada na moral. Que que cê achou dessa vibe?",
+      text: "E aí, TK! Agora sim, voz no ElevenLabs calibrada e rodando liso. Que que cê achou?",
       lang: "pt-br",
     }),
   });

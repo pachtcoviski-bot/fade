@@ -207,6 +207,7 @@ async def emergency_stop():
 async def voice_status():
     from fade_voice.speaker_id import VOICEPRINT_PATH
     from fade_voice.tts import VOICE_PRESETS
+    from .secrets_store import has_secret
 
     return {
         "running": bool(voice_task and not voice_task.done()),
@@ -214,8 +215,65 @@ async def voice_status():
         "wake_phrase": cfg.voice.wake_phrase,
         "confirm_phrase": cfg.voice.confirm_phrase,
         "voice_preset": voice_pipeline.tts.voice_preset if voice_pipeline else cfg.voice.tts.voice_preset,
+        "elevenlabs_configured": has_secret("elevenlabs_api_key", env_fallback="ELEVENLABS_API_KEY"),
+        "elevenlabs_voice_id": voice_pipeline.tts.elevenlabs_voice_id if voice_pipeline else cfg.voice.tts.elevenlabs_voice_id,
+        "elevenlabs_model_id": voice_pipeline.tts.elevenlabs_model_id if voice_pipeline else cfg.voice.tts.elevenlabs_model_id,
         "presets": {k: v["label"] for k, v in VOICE_PRESETS.items()},
     }
+
+
+class ElevenLabsConfigRequest(BaseModel):
+    api_key: Optional[str] = None
+    voice_id: Optional[str] = None
+    model_id: Optional[str] = None
+
+
+@app.post("/voice/elevenlabs/config")
+async def configure_elevenlabs(req: ElevenLabsConfigRequest):
+    import json
+    from .config import DEFAULT_CONFIG_PATH
+    from .secrets_store import has_secret, set_secret
+
+    if req.api_key is not None and req.api_key.strip():
+        set_secret("elevenlabs_api_key", req.api_key.strip())
+    if req.voice_id and req.voice_id.strip():
+        cfg.voice.tts.elevenlabs_voice_id = req.voice_id.strip()
+    if req.model_id and req.model_id.strip():
+        cfg.voice.tts.elevenlabs_model_id = req.model_id.strip()
+
+    cfg.voice.tts.voice_preset = "elevenlabs"
+    if voice_pipeline:
+        voice_pipeline.tts.set_elevenlabs_voice(
+            cfg.voice.tts.elevenlabs_voice_id,
+            cfg.voice.tts.elevenlabs_model_id,
+        )
+        voice_pipeline.tts.set_voice_preset("elevenlabs")
+
+    if DEFAULT_CONFIG_PATH.exists():
+        raw = json.loads(DEFAULT_CONFIG_PATH.read_text(encoding="utf-8"))
+        tts_raw = raw.setdefault("voice", {}).setdefault("tts", {})
+        tts_raw["voice_preset"] = "elevenlabs"
+        tts_raw["elevenlabs_voice_id"] = cfg.voice.tts.elevenlabs_voice_id
+        tts_raw["elevenlabs_model_id"] = cfg.voice.tts.elevenlabs_model_id
+        DEFAULT_CONFIG_PATH.write_text(json.dumps(raw, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    return {
+        "configured": has_secret("elevenlabs_api_key", env_fallback="ELEVENLABS_API_KEY"),
+        "voice_id": cfg.voice.tts.elevenlabs_voice_id,
+        "model_id": cfg.voice.tts.elevenlabs_model_id,
+    }
+
+
+@app.get("/voice/elevenlabs/voices")
+async def list_elevenlabs_voices():
+    from fade_voice.tts import LocalTTS
+
+    tts_obj = voice_pipeline.tts if voice_pipeline else LocalTTS(voice_preset="elevenlabs")
+    try:
+        voices = await asyncio.to_thread(tts_obj.list_elevenlabs_voices)
+        return {"voices": voices}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Erro ao buscar vozes no ElevenLabs: {exc}")
 
 
 class VoicePresetRequest(BaseModel):
@@ -267,7 +325,11 @@ async def voice_speak(req: SpeakRequest):
             return {"spoken": ok}
         from fade_voice.tts import LocalTTS
 
-        tts = LocalTTS(voice_preset=cfg.voice.tts.voice_preset)
+        tts = LocalTTS(
+            voice_preset=cfg.voice.tts.voice_preset,
+            elevenlabs_voice_id=cfg.voice.tts.elevenlabs_voice_id,
+            elevenlabs_model_id=cfg.voice.tts.elevenlabs_model_id,
+        )
         ok = await tts.speak_async(req.text, lang=req.lang)
         return {"spoken": ok}
     finally:

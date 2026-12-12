@@ -31,9 +31,11 @@ class SttConfig(BaseModel):
 
 
 class TtsConfig(BaseModel):
-    engine: str = "edge_hybrid"
-    voice_preset: str = "thalita_23"
-    fallback_engine: str = "kokoro"
+    engine: str = "elevenlabs"
+    voice_preset: str = "elevenlabs"
+    elevenlabs_voice_id: str = "cgSgspJ2msm6clMCkdW9"
+    elevenlabs_model_id: str = "eleven_flash_v2_5"
+    fallback_engine: str = "piper_helena"
     models_dir: str = str(PROJECT_ROOT / "models" / "tts")
 
 
