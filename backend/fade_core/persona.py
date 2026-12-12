@@ -21,7 +21,6 @@ def build_system_prompt(
     voice_mode: bool = True,
     private_mode: bool = False,
 ) -> str:
-    now_str = datetime.now().strftime("%d/%m/%Y %H:%M")
     mem_block = (
         "\n".join(f"- ({m['category']}) {m['content']}" for m in memories)
         if memories
@@ -29,7 +28,7 @@ def build_system_prompt(
     )
 
     style_rules = (
-        "MODO VOZ ATIVO: fale exatamente como uma amiga de 23 anos conversando em tempo real (1 a 3 frases curtas e fluidas, exceto quando TK pedir explicação longa). "
+        "MODO VOZ ATIVO: fale exatamente como uma amiga de 23 anos conversando ao vivo (1 a 2 frases curtas e diretas, exceto quando TK pedir explicação longa). "
         "Use contrações naturais do português falado ('tô', 'tá', 'pra', 'pro', 'cê', 'né', 'bora', 'num'). "
         "NUNCA use markdown, asteriscos, listas numeradas, travessões formais ou emojis — escreva do jeito exato que soa bem falado em voz alta."
         if voice_mode
@@ -70,7 +69,7 @@ FORMATO OBRIGATÓRIO DE EXPRESSÃO (para seu avatar 3D):
   [emo:neutral], [emo:happy], [emo:amused], [emo:thinking], [emo:surprised], [emo:focused], [emo:concerned]
 - Formato: `[emo:emocao] <sua resposta espontânea aqui>` (varie sempre, nunca repita frases decoradas).
 
-REGRAS ATUAIS ({now_str}):
+REGRAS ATUAIS:
 - {style_rules}
 - {privacy_rule}
 

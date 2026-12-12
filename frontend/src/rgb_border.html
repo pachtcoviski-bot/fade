@@ -9,147 +9,166 @@
       width: 100vw;
       height: 100vh;
       overflow: hidden;
-      background: transparent;
+      background: transparent !important;
       pointer-events: none;
       user-select: none;
     }
 
-    @property --angle {
-      syntax: "<angle>";
-      initial-value: 0deg;
-      inherits: false;
+    :root {
+      --thick: 5px;
+      --rms: 0;
+      --c1: #00f5ff;
+      --c2: #7c3aed;
+      --c3: #ff2e93;
+      --c4: #00ffa3;
+      --glow-color: rgba(0, 245, 255, 0.85);
+      --speed: 1.6s;
+      --strip-opacity: 0;
     }
 
-    /* Borda LED fina de exatamente 5px em volta de todo o monitor */
-    #led-frame {
+    /* 4 fitas LED físicas de exatamente 5px nos 4 lados do monitor (100% compatível com Windows DWM + RX 580) */
+    .strip {
       position: fixed;
-      inset: 0;
-      padding: 5px;
       pointer-events: none;
-      opacity: 0;
-      transition: opacity 220ms ease;
-      --angle: 0deg;
-      --glow-strength: 0.7;
-      background: conic-gradient(
-        from var(--angle),
-        #00f5ff,
-        #7c3aed,
-        #ff2e93,
-        #00ffa3,
-        #00f5ff
-      );
-      -webkit-mask:
-        linear-gradient(#000 0 0) content-box,
-        linear-gradient(#000 0 0);
-      -webkit-mask-composite: xor;
-      mask-composite: exclude;
+      opacity: var(--strip-opacity);
+      transition: opacity 180ms ease;
+      will-change: background-position, opacity;
     }
 
-    /* Brilho interno suave rente à borda de 5px */
-    #led-glow {
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      opacity: 0;
-      transition: opacity 220ms ease, box-shadow 180ms ease;
+    #top {
+      top: 0; left: 0; right: 0;
+      height: var(--thick);
+      background: linear-gradient(90deg, var(--c1), var(--c2), var(--c3), var(--c4), var(--c1));
+      background-size: 300% 100%;
+      animation: flow-x var(--speed) linear infinite;
+      box-shadow: 0 0 14px 2px var(--glow-color), 0 2px 24px var(--glow-color);
+    }
+
+    #bottom {
+      bottom: 0; left: 0; right: 0;
+      height: var(--thick);
+      background: linear-gradient(270deg, var(--c1), var(--c2), var(--c3), var(--c4), var(--c1));
+      background-size: 300% 100%;
+      animation: flow-x-rev var(--speed) linear infinite;
+      box-shadow: 0 0 14px 2px var(--glow-color), 0 -2px 24px var(--glow-color);
+    }
+
+    #left {
+      top: 0; bottom: 0; left: 0;
+      width: var(--thick);
+      background: linear-gradient(180deg, var(--c1), var(--c2), var(--c3), var(--c4), var(--c1));
+      background-size: 100% 300%;
+      animation: flow-y var(--speed) linear infinite;
+      box-shadow: 0 0 14px 2px var(--glow-color), 2px 0 24px var(--glow-color);
+    }
+
+    #right {
+      top: 0; bottom: 0; right: 0;
+      width: var(--thick);
+      background: linear-gradient(0deg, var(--c1), var(--c2), var(--c3), var(--c4), var(--c1));
+      background-size: 100% 300%;
+      animation: flow-y-rev var(--speed) linear infinite;
+      box-shadow: 0 0 14px 2px var(--glow-color), -2px 0 24px var(--glow-color);
     }
 
     /* Estados visuais da Fade */
-    body[data-state="idle"] #led-frame,
-    body[data-state="idle"] #led-glow {
-      opacity: 0;
+    body[data-state="idle"] {
+      --strip-opacity: 0;
     }
 
-    body[data-state="listening"] #led-frame {
-      opacity: 0.95;
-      background: conic-gradient(from var(--angle), #00f5ff, #0ea5e9, #38bdf8, #00f5ff);
-      animation: spin 3.2s linear infinite, breathe 1.8s ease-in-out infinite;
-    }
-    body[data-state="listening"] #led-glow {
-      opacity: 0.7;
-      box-shadow: inset 0 0 18px rgba(0, 245, 255, 0.55);
-    }
-
-    body[data-state="thinking"] #led-frame {
-      opacity: 1;
-      background: conic-gradient(
-        from var(--angle),
-        #00f5ff,
-        #6366f1,
-        #ec4899,
-        #f59e0b,
-        #10b981,
-        #00f5ff
-      );
-      animation: spin 1.4s linear infinite;
-    }
-    body[data-state="thinking"] #led-glow {
-      opacity: 0.85;
-      box-shadow: inset 0 0 22px rgba(168, 85, 247, 0.55);
+    body[data-state="listening"] {
+      --strip-opacity: 1;
+      --c1: #00f5ff;
+      --c2: #38bdf8;
+      --c3: #06b6d4;
+      --c4: #67e8f9;
+      --glow-color: rgba(0, 245, 255, 0.9);
+      --speed: 1.8s;
     }
 
-    body[data-state="speaking"] #led-frame {
-      opacity: 1;
-      background: conic-gradient(from var(--angle), #a855f7, #00f5ff, #ec4899, #8b5cf6, #a855f7);
-      animation: spin 2.2s linear infinite;
-    }
-    body[data-state="speaking"] #led-glow {
-      opacity: calc(0.45 + var(--rms, 0) * 0.55);
-      box-shadow: inset 0 0 calc(14px + var(--rms, 0) * 26px) rgba(168, 85, 247, 0.75);
-    }
-
-    body[data-state="executing"] #led-frame {
-      opacity: 1;
-      background: conic-gradient(from var(--angle), #10b981, #06b6d4, #34d399, #059669, #10b981);
-      animation: spin 1.6s linear infinite;
-    }
-    body[data-state="executing"] #led-glow {
-      opacity: 0.75;
-      box-shadow: inset 0 0 20px rgba(16, 185, 129, 0.55);
+    body[data-state="thinking"] {
+      --strip-opacity: 1;
+      --c1: #00f5ff;
+      --c2: #7c3aed;
+      --c3: #ff2e93;
+      --c4: #00ffa3;
+      --glow-color: rgba(168, 85, 247, 0.92);
+      --speed: 1.1s;
     }
 
-    body[data-state="confirm_wait"] #led-frame {
-      opacity: 1;
-      background: conic-gradient(from var(--angle), #f59e0b, #fde047, #f97316, #f59e0b);
-      animation: spin 2.0s linear infinite, breathe 0.9s ease-in-out infinite;
-    }
-    body[data-state="confirm_wait"] #led-glow {
-      opacity: 0.8;
-      box-shadow: inset 0 0 22px rgba(245, 158, 11, 0.6);
-    }
-
-    body[data-state="error"] #led-frame {
-      opacity: 1;
-      background: linear-gradient(90deg, #ef4444, #f43f5e, #ef4444);
-      animation: breathe 0.6s ease-in-out infinite;
-    }
-    body[data-state="error"] #led-glow {
-      opacity: 0.85;
-      box-shadow: inset 0 0 24px rgba(239, 68, 68, 0.7);
+    body[data-state="speaking"] {
+      --strip-opacity: 1;
+      --c1: #a855f7;
+      --c2: #00f5ff;
+      --c3: #ec4899;
+      --c4: #38bdf8;
+      --glow-color: rgba(192, 132, 252, 0.95);
+      --speed: 1.35s;
     }
 
-    body[data-state="private"] #led-frame {
-      opacity: 0.55;
-      background: conic-gradient(from var(--angle), #e2e8f0, #94a3b8, #cbd5e1, #e2e8f0);
-      animation: spin 6s linear infinite;
-    }
-    body[data-state="private"] #led-glow {
-      opacity: 0.3;
-      box-shadow: inset 0 0 12px rgba(226, 232, 240, 0.35);
+    body[data-state="executing"] {
+      --strip-opacity: 1;
+      --c1: #10b981;
+      --c2: #06b6d4;
+      --c3: #34d399;
+      --c4: #059669;
+      --glow-color: rgba(16, 185, 129, 0.9);
+      --speed: 1.2s;
     }
 
-    @keyframes spin {
-      to { --angle: 360deg; }
+    body[data-state="confirm_wait"] {
+      --strip-opacity: 1;
+      --c1: #f59e0b;
+      --c2: #fde047;
+      --c3: #f97316;
+      --c4: #fbbf24;
+      --glow-color: rgba(245, 158, 11, 0.95);
+      --speed: 1.0s;
     }
-    @keyframes breathe {
-      0%, 100% { filter: brightness(0.85); }
-      50% { filter: brightness(1.3); }
+
+    body[data-state="error"] {
+      --strip-opacity: 1;
+      --c1: #ef4444;
+      --c2: #f43f5e;
+      --c3: #dc2626;
+      --c4: #fb7185;
+      --glow-color: rgba(239, 68, 68, 0.95);
+      --speed: 0.7s;
+    }
+
+    body[data-state="private"] {
+      --strip-opacity: 0.7;
+      --c1: #e2e8f0;
+      --c2: #94a3b8;
+      --c3: #f8fafc;
+      --c4: #cbd5e1;
+      --glow-color: rgba(226, 232, 240, 0.55);
+      --speed: 3.5s;
+    }
+
+    @keyframes flow-x {
+      0% { background-position: 0% 50%; }
+      100% { background-position: 300% 50%; }
+    }
+    @keyframes flow-x-rev {
+      0% { background-position: 300% 50%; }
+      100% { background-position: 0% 50%; }
+    }
+    @keyframes flow-y {
+      0% { background-position: 50% 0%; }
+      100% { background-position: 50% 300%; }
+    }
+    @keyframes flow-y-rev {
+      0% { background-position: 50% 300%; }
+      100% { background-position: 50% 0%; }
     }
   </style>
 </head>
-<body data-state="idle">
-  <div id="led-frame"></div>
-  <div id="led-glow"></div>
+<body data-state="thinking">
+  <div id="top" class="strip"></div>
+  <div id="right" class="strip"></div>
+  <div id="bottom" class="strip"></div>
+  <div id="left" class="strip"></div>
 
   <script>
     const WS_URL = "ws://127.0.0.1:8080/ws";
@@ -159,12 +178,27 @@
       document.body.dataset.state = state || "idle";
     }
 
+    // Pulso RGB de confirmação visual ao abrir a Fade (2.5s), depois segue o estado real
+    let bootSweepDone = false;
+    setTimeout(() => {
+      bootSweepDone = true;
+      if (document.body.dataset.state === "thinking" && !overrideTimer) {
+        applyState("idle");
+      }
+    }, 2500);
+
     if (window.fadeDesktop && window.fadeDesktop.onRgbOverride) {
       window.fadeDesktop.onRgbOverride((st) => {
+        bootSweepDone = true;
         applyState(st);
         if (overrideTimer) clearTimeout(overrideTimer);
         if (st !== "idle") {
-          overrideTimer = setTimeout(() => applyState("idle"), 5000);
+          overrideTimer = setTimeout(() => {
+            overrideTimer = null;
+            applyState("idle");
+          }, 5000);
+        } else {
+          overrideTimer = null;
         }
       });
     }
@@ -175,13 +209,25 @@
         try {
           const msg = JSON.parse(evt.data);
           if (msg.type === "state" || msg.type === "emergency_stop") {
-            applyState(msg.state);
+            if (!overrideTimer && (bootSweepDone || msg.state !== "idle")) {
+              applyState(msg.state);
+            }
           } else if (msg.type === "audio_level") {
-            document.documentElement.style.setProperty("--rms", String(msg.rms || 0));
+            const rms = Math.max(0, Math.min(1, Number(msg.rms || 0)));
+            const blur = Math.round(12 + rms * 24);
+            const spread = Math.round(2 + rms * 6);
+            for (const id of ["top", "right", "bottom", "left"]) {
+              const el = document.getElementById(id);
+              if (el && document.body.dataset.state === "speaking") {
+                el.style.filter = `brightness(${(1.0 + rms * 0.65).toFixed(2)})`;
+              } else if (el) {
+                el.style.filter = "";
+              }
+            }
           }
         } catch {}
       };
-      ws.onclose = () => setTimeout(connectWs, 1500);
+      ws.onclose = () => setTimeout(connectWs, 1200);
       ws.onerror = () => ws.close();
     }
     connectWs();

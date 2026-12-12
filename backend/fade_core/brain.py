@@ -37,6 +37,7 @@ class FadeBrain:
         *,
         voice_mode: bool = True,
         deep_think: bool = False,
+        keep_speaking_state: bool = False,
         on_token: Optional[Callable[[str], Awaitable[None]]] = None,
     ) -> Dict[str, Any]:
         """Executa um turno completo de conversa com streaming, emoção e memória."""
@@ -72,7 +73,7 @@ class FadeBrain:
         )
 
         messages: List[Dict[str, str]] = [{"role": "system", "content": system_prompt}]
-        for msg in self.memory.get_recent_messages(limit=12):
+        for msg in self.memory.get_recent_messages(limit=8 if voice_mode else 12):
             messages.append({"role": msg["role"], "content": msg["content"]})
         messages.append({"role": "user", "content": text})
 
@@ -147,7 +148,8 @@ class FadeBrain:
                 "total_ms": round(total_ms, 1),
                 "cancelled": self.hub.is_cancelled,
             })
-            await self.hub.set_state(FadeState.IDLE, emotion=final_emotion)
+            if not keep_speaking_state:
+                await self.hub.set_state(FadeState.IDLE, emotion=final_emotion)
 
             return {
                 "reply": clean_reply,

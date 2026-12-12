@@ -111,6 +111,7 @@ class LocalLlmManager:
             "model": "qwen3-8b-local",
             "messages": messages,
             "stream": True,
+            "cache_prompt": True,
             "temperature": temperature if not deep_think else 0.6,
             "top_p": 0.9,
             "max_tokens": max_tokens if not deep_think else max(max_tokens, 1024),

@@ -57,6 +57,19 @@ async def _stop_voice_service() -> dict:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     await llm.ensure_started()
+    # Aquece o KV Cache do prompt estático na RX 580 no boot para 1º token em ~250ms
+    try:
+        from .persona import build_system_prompt
+
+        sys_p = build_system_prompt(cfg, memories=memory.recall_relevant("TK", limit=8), voice_mode=True)
+        async for _ in llm.stream_chat(
+            [{"role": "system", "content": sys_p}, {"role": "user", "content": "oi"}],
+            max_tokens=4,
+            deep_think=False,
+        ):
+            pass
+    except Exception:
+        pass
     if os.environ.get("FADE_ENABLE_VOICE", "0") == "1":
         await _start_voice_service()
     try:
@@ -245,14 +258,20 @@ class SpeakRequest(BaseModel):
 
 @app.post("/voice/speak")
 async def voice_speak(req: SpeakRequest):
-    if voice_pipeline:
-        ok = await voice_pipeline.tts.speak_async(req.text, lang=req.lang)
-        return {"spoken": ok}
-    from fade_voice.tts import LocalTTS
+    from .state import FadeState
 
-    tts = LocalTTS(voice_preset=cfg.voice.tts.voice_preset)
-    ok = await tts.speak_async(req.text, lang=req.lang)
-    return {"spoken": ok}
+    await hub.set_state(FadeState.SPEAKING, emotion="happy")
+    try:
+        if voice_pipeline:
+            ok = await voice_pipeline.tts.speak_async(req.text, lang=req.lang)
+            return {"spoken": ok}
+        from fade_voice.tts import LocalTTS
+
+        tts = LocalTTS(voice_preset=cfg.voice.tts.voice_preset)
+        ok = await tts.speak_async(req.text, lang=req.lang)
+        return {"spoken": ok}
+    finally:
+        await hub.set_state(FadeState.IDLE, emotion="neutral")
 
 
 @app.websocket("/ws")

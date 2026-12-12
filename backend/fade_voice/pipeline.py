@@ -61,10 +61,10 @@ class FadeVoicePipeline:
             raise FileNotFoundError(f"Silero VAD não encontrado em {SILERO_VAD_PATH}")
         vad_cfg = sherpa_onnx.VadModelConfig()
         vad_cfg.silero_vad.model = str(SILERO_VAD_PATH)
-        vad_cfg.silero_vad.threshold = 0.52
-        vad_cfg.silero_vad.min_silence_duration = 0.55
-        vad_cfg.silero_vad.min_speech_duration = 0.25
-        vad_cfg.silero_vad.max_speech_duration = 20.0
+        vad_cfg.silero_vad.threshold = 0.50
+        vad_cfg.silero_vad.min_silence_duration = 0.30
+        vad_cfg.silero_vad.min_speech_duration = 0.22
+        vad_cfg.silero_vad.max_speech_duration = 18.0
         vad_cfg.sample_rate = SAMPLE_RATE
         self._vad = sherpa_onnx.VoiceActivityDetector(vad_cfg, buffer_size_in_seconds=30.0)
 
@@ -126,14 +126,19 @@ class FadeVoicePipeline:
                 is_tk, score = await asyncio.to_thread(self.speaker.verify, samples, SAMPLE_RATE)
                 if not is_tk:
                     print(f"[BIOMETRIA] Voz ignorada ({dur_s:.1f}s | score={score:.3f} < limiar={lim:.2f})")
+                    await self.hub.set_state(FadeState.IDLE, emotion="neutral")
                     return
                 print(f"[BIOMETRIA] TK verificado ({dur_s:.1f}s | score={score:.3f} >= limiar={lim:.2f})")
             else:
                 print("[BIOMETRIA] AVISO: Voz do TK ainda não cadastrada (rode cadastrar_voz_tk.bat). Prosseguindo em modo aberto.")
 
+        # Acende a borda RGB em modo THINKING imediatamente ao validar a voz do TK
+        await self.hub.set_state(FadeState.THINKING, emotion="thinking")
+
         # 2. Transcrição local (faster-whisper)
         text, detected_lang = await asyncio.to_thread(self.stt.transcribe, samples, None)
         if not text or len(text.strip()) < 2:
+            await self.hub.set_state(FadeState.IDLE, emotion="neutral")
             return
         stt_ms = (time.perf_counter() - t_start) * 1000.0
         print(f"[STT {stt_ms:.0f}ms | {detected_lang}] TK: {text}")
@@ -155,6 +160,7 @@ class FadeVoicePipeline:
 
         if self.require_wake_word and not in_active_window and not woke:
             # Em standby: ignora falas que não chamaram "fala tu fade"
+            await self.hub.set_state(FadeState.IDLE, emotion="neutral")
             return
 
         if woke:
@@ -195,6 +201,7 @@ class FadeVoicePipeline:
                 user_prompt,
                 voice_mode=True,
                 deep_think=False,
+                keep_speaking_state=True,
                 on_token=on_token,
             )
             tail = splitter.flush()
@@ -207,6 +214,7 @@ class FadeVoicePipeline:
                 f"[FADE] emo={res.get('emotion')} | 1º tok={res.get('ttft_ms')}ms | total={res.get('total_ms')}ms | {res.get('reply')}"
             )
             self._active_until = time.monotonic() + ACTIVE_WINDOW_SECONDS
+            await self.hub.set_state(FadeState.LISTENING, emotion=res.get("emotion", "neutral"))
         except asyncio.CancelledError:
             speech_q.cancel()
         finally:
@@ -260,7 +268,7 @@ class FadeVoicePipeline:
                 self._barge_in_frames = 0
                 self._vad.accept_waveform(frame)
 
-                if self._vad.is_speech_detected() and self.hub.state == FadeState.IDLE and time.monotonic() < self._active_until:
+                if self._vad.is_speech_detected() and self.hub.state == FadeState.IDLE:
                     await self.hub.set_state(FadeState.LISTENING, emotion="neutral")
 
                 while not self._vad.empty():

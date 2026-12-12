@@ -22,14 +22,14 @@
     "target_latency_sec": 2.5,
     "stt": {
       "engine": "faster-whisper",
-      "model": "small",
+      "model": "base",
       "device": "cpu",
       "compute_type": "int8",
       "models_dir": "E:\\fade\\models\\stt"
     },
     "tts": {
-      "engine": "edge_hybrid",
-      "voice_preset": "thalita_23",
+      "engine": "piper_local",
+      "voice_preset": "dii_turbo",
       "fallback_engine": "kokoro",
       "models_dir": "E:\\fade\\models\\tts"
     }

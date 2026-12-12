@@ -43,6 +43,7 @@ function createRgbBorderWindow() {
     width,
     height,
     transparent: true,
+    backgroundColor: "#00000000",
     frame: false,
     alwaysOnTop: true,
     skipTaskbar: true,
@@ -50,7 +51,6 @@ function createRgbBorderWindow() {
     resizable: false,
     movable: false,
     hasShadow: false,
-    enableLargerThanScreen: true,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -58,10 +58,14 @@ function createRgbBorderWindow() {
     },
   });
 
-  rgbWin.setAlwaysOnTop(true, "screen-saver");
+  rgbWin.setAlwaysOnTop(true, "screen-saver", 1);
   rgbWin.setIgnoreMouseEvents(true, { forward: false });
   rgbWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   rgbWin.loadFile(path.join(__dirname, "../src/rgb_border.html"));
+  rgbWin.once("ready-to-show", () => {
+    rgbWin.setBounds({ x, y, width, height });
+    rgbWin.showInactive();
+  });
 }
 
 function createAvatarWindow() {
