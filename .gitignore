@@ -1,0 +1,25 @@
+# Fade — Ignorar binários pesados, modelos e dados privados
+tools/
+models/
+data/
+.env
+*.env.local
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Node / Electron
+node_modules/
+dist/
+out/
+.vite/
+
+# Sistema / Temporários
+*.log
+*.tmp
+Thumbs.db
+desktop.ini

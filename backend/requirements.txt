@@ -1,0 +1,23 @@
+# Núcleo & API em tempo real
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+websockets>=13.0
+httpx>=0.28.0
+pydantic>=2.9.0
+
+# Áudio & Pipeline de Voz 100% Local (CPU/ONNX — zero conflito com VRAM da RX 580)
+sounddevice>=0.5.0
+soundfile>=0.12.1
+numpy>=1.26.4,<2.3
+scipy>=1.13.0
+onnxruntime>=1.19.0
+faster-whisper>=1.1.0
+kokoro-onnx>=0.4.0
+sherpa-onnx>=1.10.30
+
+# Sistema Windows, Segurança & Saúde do PC
+keyring>=25.5.0
+psutil>=6.1.0
+mss>=9.0.2
+pillow>=11.0.0
+pywin32>=308

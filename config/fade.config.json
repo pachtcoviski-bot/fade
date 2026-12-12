@@ -1,0 +1,83 @@
+{
+  "identity": {
+    "name": "Fade",
+    "user_name": "TK",
+    "persona": "feminino, nerd artista gracejadora, descontraída e irônica estilo Jarvis com parceria tática estilo E.V.",
+    "primary_language": "pt-BR",
+    "secondary_languages": ["en", "fr", "ja"],
+    "proactive_and_reactive": true,
+    "focus_domains": [
+      "interacao_humanoide_dialeto_tk",
+      "engenharia_de_software",
+      "producao_musical_fl_studio_24"
+    ]
+  },
+  "voice": {
+    "wake_phrase": "fala tu fade",
+    "confirm_phrase": "fé fé",
+    "emergency_stop_phrases": ["fade pare tudo", "pare tudo agora", "para tudo fade"],
+    "barge_in_enabled": true,
+    "speaker_verification_required": true,
+    "speaker_similarity_threshold": 0.72,
+    "target_latency_sec": 2.5,
+    "stt": {
+      "engine": "faster-whisper",
+      "model": "small",
+      "device": "cpu",
+      "compute_type": "int8",
+      "models_dir": "E:\\fade\\models\\stt"
+    },
+    "tts": {
+      "engine": "kokoro",
+      "fallback_engine": "piper",
+      "models_dir": "E:\\fade\\models\\tts"
+    }
+  },
+  "llm": {
+    "mode": "local",
+    "hybrid_cloud_enabled": false,
+    "local": {
+      "server_bin": "E:\\fade\\tools\\llama-cpp\\llama-server.exe",
+      "model_path": "E:\\fade\\models\\llm\\Qwen3-8B-Q4_K_M.gguf",
+      "host": "127.0.0.1",
+      "port": 8081,
+      "gpu_layers": 99,
+      "ctx_size": 8192,
+      "cache_type_k": "q8_0",
+      "cache_type_v": "q8_0",
+      "threads": 6,
+      "device": "Vulkan0"
+    }
+  },
+  "ui": {
+    "avatar_vrm_path": "E:\\fade\\models\\avatar\\fade_base.vrm",
+    "rgb_border": {
+      "enabled": true,
+      "thickness_px": 5,
+      "states": {
+        "idle": "off",
+        "listening": "cyan_pulse",
+        "thinking": "rgb_wave",
+        "speaking": "violet_cyan_flow",
+        "executing": "emerald_chase",
+        "confirm_wait": "amber_pulse",
+        "error": "red_flash",
+        "private": "dim_white"
+      }
+    },
+    "dashboard_port": 8080,
+    "global_hotkeys_enabled": false,
+    "autostart_windows": true
+  },
+  "security": {
+    "require_confirm_actions": ["delete_file", "send_message", "send_email", "purchase"],
+    "dry_run_default": false,
+    "action_logging_enabled": false,
+    "on_automation_hang": "notify_and_shutdown",
+    "secrets_backend": "windows_credential_manager"
+  },
+  "music": {
+    "primary_daw": "FL Studio 24",
+    "avoid_asio_conflict": true
+  }
+}
