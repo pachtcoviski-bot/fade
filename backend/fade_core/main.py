@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import asyncio
+import os
 from typing import Optional
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
@@ -21,14 +23,44 @@ memory = UnifiedMemory()
 hub = EventHub()
 llm = LocalLlmManager(cfg.llm.local)
 brain = FadeBrain(cfg=cfg, memory=memory, llm=llm, hub=hub)
+voice_pipeline = None
+voice_task: Optional[asyncio.Task] = None
+
+
+async def _start_voice_service() -> dict:
+    global voice_pipeline, voice_task
+    if voice_task and not voice_task.done():
+        return {"running": True, "enrolled": voice_pipeline.speaker.is_enrolled if voice_pipeline else False}
+    from fade_voice.pipeline import FadeVoicePipeline
+
+    voice_pipeline = FadeVoicePipeline(cfg=cfg, brain=brain, hub=hub, require_wake_word=True)
+    voice_task = asyncio.create_task(voice_pipeline.run_forever())
+    return {"running": True, "enrolled": voice_pipeline.speaker.is_enrolled}
+
+
+async def _stop_voice_service() -> dict:
+    global voice_pipeline, voice_task
+    if voice_pipeline:
+        voice_pipeline.stop()
+    if voice_task and not voice_task.done():
+        voice_task.cancel()
+        try:
+            await voice_task
+        except asyncio.CancelledError:
+            pass
+    voice_task = None
+    return {"running": False}
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     await llm.ensure_started()
+    if os.environ.get("FADE_ENABLE_VOICE", "0") == "1":
+        await _start_voice_service()
     try:
         yield
     finally:
+        await _stop_voice_service()
         await llm.stop()
 
 
@@ -142,8 +174,49 @@ async def toggle_dry_run(req: ToggleRequest):
 
 @app.post("/emergency-stop")
 async def emergency_stop():
+    if voice_pipeline:
+        voice_pipeline.tts.stop_immediately()
     await hub.emergency_stop("Acionado via API/Dashboard")
     return hub.snapshot()
+
+
+@app.get("/voice/status")
+async def voice_status():
+    from fade_voice.speaker_id import VOICEPRINT_PATH
+
+    return {
+        "running": bool(voice_task and not voice_task.done()),
+        "speaker_enrolled": VOICEPRINT_PATH.exists(),
+        "wake_phrase": cfg.voice.wake_phrase,
+        "confirm_phrase": cfg.voice.confirm_phrase,
+    }
+
+
+@app.post("/voice/start")
+async def voice_start():
+    return await _start_voice_service()
+
+
+@app.post("/voice/stop")
+async def voice_stop():
+    return await _stop_voice_service()
+
+
+class SpeakRequest(BaseModel):
+    text: str
+    lang: str = "pt-br"
+
+
+@app.post("/voice/speak")
+async def voice_speak(req: SpeakRequest):
+    if voice_pipeline:
+        ok = await voice_pipeline.tts.speak_async(req.text, lang=req.lang)
+        return {"spoken": ok}
+    from fade_voice.tts import LocalTTS
+
+    tts = LocalTTS()
+    ok = await tts.speak_async(req.text, lang=req.lang)
+    return {"spoken": ok}
 
 
 @app.websocket("/ws")
