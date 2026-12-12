@@ -1,0 +1,16 @@
+{
+  "name": "fade-desktop",
+  "version": "0.1.0",
+  "description": "Interface 3D VRM transparente, Borda LED RGB 5px e Dashboard da assistente Fade",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "dependencies": {
+    "three": "^0.170.0",
+    "@pixiv/three-vrm": "^3.3.0"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0"
+  }
+}

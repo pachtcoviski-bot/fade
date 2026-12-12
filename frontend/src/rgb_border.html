@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <title>Fade RGB Border</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: transparent;
+      pointer-events: none;
+      user-select: none;
+    }
+
+    @property --angle {
+      syntax: "<angle>";
+      initial-value: 0deg;
+      inherits: false;
+    }
+
+    /* Borda LED fina de exatamente 5px em volta de todo o monitor */
+    #led-frame {
+      position: fixed;
+      inset: 0;
+      padding: 5px;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 220ms ease;
+      --angle: 0deg;
+      --glow-strength: 0.7;
+      background: conic-gradient(
+        from var(--angle),
+        #00f5ff,
+        #7c3aed,
+        #ff2e93,
+        #00ffa3,
+        #00f5ff
+      );
+      -webkit-mask:
+        linear-gradient(#000 0 0) content-box,
+        linear-gradient(#000 0 0);
+      -webkit-mask-composite: xor;
+      mask-composite: exclude;
+    }
+
+    /* Brilho interno suave rente à borda de 5px */
+    #led-glow {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 220ms ease, box-shadow 180ms ease;
+    }
+
+    /* Estados visuais da Fade */
+    body[data-state="idle"] #led-frame,
+    body[data-state="idle"] #led-glow {
+      opacity: 0;
+    }
+
+    body[data-state="listening"] #led-frame {
+      opacity: 0.95;
+      background: conic-gradient(from var(--angle), #00f5ff, #0ea5e9, #38bdf8, #00f5ff);
+      animation: spin 3.2s linear infinite, breathe 1.8s ease-in-out infinite;
+    }
+    body[data-state="listening"] #led-glow {
+      opacity: 0.7;
+      box-shadow: inset 0 0 18px rgba(0, 245, 255, 0.55);
+    }
+
+    body[data-state="thinking"] #led-frame {
+      opacity: 1;
+      background: conic-gradient(
+        from var(--angle),
+        #00f5ff,
+        #6366f1,
+        #ec4899,
+        #f59e0b,
+        #10b981,
+        #00f5ff
+      );
+      animation: spin 1.4s linear infinite;
+    }
+    body[data-state="thinking"] #led-glow {
+      opacity: 0.85;
+      box-shadow: inset 0 0 22px rgba(168, 85, 247, 0.55);
+    }
+
+    body[data-state="speaking"] #led-frame {
+      opacity: 1;
+      background: conic-gradient(from var(--angle), #a855f7, #00f5ff, #ec4899, #8b5cf6, #a855f7);
+      animation: spin 2.2s linear infinite;
+    }
+    body[data-state="speaking"] #led-glow {
+      opacity: calc(0.45 + var(--rms, 0) * 0.55);
+      box-shadow: inset 0 0 calc(14px + var(--rms, 0) * 26px) rgba(168, 85, 247, 0.75);
+    }
+
+    body[data-state="executing"] #led-frame {
+      opacity: 1;
+      background: conic-gradient(from var(--angle), #10b981, #06b6d4, #34d399, #059669, #10b981);
+      animation: spin 1.6s linear infinite;
+    }
+    body[data-state="executing"] #led-glow {
+      opacity: 0.75;
+      box-shadow: inset 0 0 20px rgba(16, 185, 129, 0.55);
+    }
+
+    body[data-state="confirm_wait"] #led-frame {
+      opacity: 1;
+      background: conic-gradient(from var(--angle), #f59e0b, #fde047, #f97316, #f59e0b);
+      animation: spin 2.0s linear infinite, breathe 0.9s ease-in-out infinite;
+    }
+    body[data-state="confirm_wait"] #led-glow {
+      opacity: 0.8;
+      box-shadow: inset 0 0 22px rgba(245, 158, 11, 0.6);
+    }
+
+    body[data-state="error"] #led-frame {
+      opacity: 1;
+      background: linear-gradient(90deg, #ef4444, #f43f5e, #ef4444);
+      animation: breathe 0.6s ease-in-out infinite;
+    }
+    body[data-state="error"] #led-glow {
+      opacity: 0.85;
+      box-shadow: inset 0 0 24px rgba(239, 68, 68, 0.7);
+    }
+
+    body[data-state="private"] #led-frame {
+      opacity: 0.55;
+      background: conic-gradient(from var(--angle), #e2e8f0, #94a3b8, #cbd5e1, #e2e8f0);
+      animation: spin 6s linear infinite;
+    }
+    body[data-state="private"] #led-glow {
+      opacity: 0.3;
+      box-shadow: inset 0 0 12px rgba(226, 232, 240, 0.35);
+    }
+
+    @keyframes spin {
+      to { --angle: 360deg; }
+    }
+    @keyframes breathe {
+      0%, 100% { filter: brightness(0.85); }
+      50% { filter: brightness(1.3); }
+    }
+  </style>
+</head>
+<body data-state="idle">
+  <div id="led-frame"></div>
+  <div id="led-glow"></div>
+
+  <script>
+    const WS_URL = "ws://127.0.0.1:8080/ws";
+    let overrideTimer = null;
+
+    function applyState(state) {
+      document.body.dataset.state = state || "idle";
+    }
+
+    if (window.fadeDesktop && window.fadeDesktop.onRgbOverride) {
+      window.fadeDesktop.onRgbOverride((st) => {
+        applyState(st);
+        if (overrideTimer) clearTimeout(overrideTimer);
+        if (st !== "idle") {
+          overrideTimer = setTimeout(() => applyState("idle"), 5000);
+        }
+      });
+    }
+
+    function connectWs() {
+      const ws = new WebSocket(WS_URL);
+      ws.onmessage = (evt) => {
+        try {
+          const msg = JSON.parse(evt.data);
+          if (msg.type === "state" || msg.type === "emergency_stop") {
+            applyState(msg.state);
+          } else if (msg.type === "audio_level") {
+            document.documentElement.style.setProperty("--rms", String(msg.rms || 0));
+          }
+        } catch {}
+      };
+      ws.onclose = () => setTimeout(connectWs, 1500);
+      ws.onerror = () => ws.close();
+    }
+    connectWs();
+  </script>
+</body>
+</html>

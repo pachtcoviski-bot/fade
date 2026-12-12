@@ -9,6 +9,8 @@ from typing import Optional
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from pathlib import Path
 from pydantic import BaseModel
 
 from . import __version__
@@ -95,6 +97,14 @@ class MemoryUpdate(BaseModel):
 
 class ToggleRequest(BaseModel):
     enabled: bool
+
+
+@app.get("/avatar.vrm")
+async def get_avatar_vrm():
+    vrm_path = Path(cfg.ui.avatar_vrm_path)
+    if not vrm_path.exists():
+        raise HTTPException(status_code=404, detail="Arquivo .vrm não encontrado")
+    return FileResponse(str(vrm_path), media_type="model/gltf-binary", filename=vrm_path.name)
 
 
 @app.get("/health")
