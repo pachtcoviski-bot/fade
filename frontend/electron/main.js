@@ -33,12 +33,12 @@ function createFadeIcon() {
 
 function getStripSpecs() {
   const { x, y, width, height } = screen.getPrimaryDisplay().bounds;
-  const T = 5; // 5px exatos nas 4 bordas do monitor
+  const W = 24; // Faixa transparente de 24px (5px LED + brilho neon suave; não aciona bug fullscreen do DWM)
   return [
-    { name: "top",    x,              y,               width, height: T, orient: "h" },
-    { name: "bottom", x,              y: y + height - T, width, height: T, orient: "h" },
-    { name: "left",   x,              y,               width: T, height, orient: "v" },
-    { name: "right",  x: x + width - T, y,             width: T, height, orient: "v" },
+    { name: "top",    x,              y,               width, height: W },
+    { name: "bottom", x,              y: y + height - W, width, height: W },
+    { name: "left",   x,              y,               width: W, height },
+    { name: "right",  x: x + width - W, y,             width: W, height },
   ];
 }
 
@@ -50,8 +50,10 @@ function createRgbBorderStrips() {
       y: spec.y,
       width: spec.width,
       height: spec.height,
-      transparent: false, // Janela sólida de 5px -> 100% imune ao bug DWM transparente do Windows 11!
-      backgroundColor: "#00f5ff",
+      minWidth: 1,
+      minHeight: 1,
+      transparent: true,
+      backgroundColor: "#00000000",
       frame: false,
       alwaysOnTop: true,
       skipTaskbar: true,
@@ -71,20 +73,20 @@ function createRgbBorderStrips() {
     win.setIgnoreMouseEvents(true, { forward: false });
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     win.loadFile(path.join(__dirname, "../src/rgb_strip.html"), {
-      query: { orient: spec.orient },
+      query: { edge: spec.name },
     });
     return win;
   });
 
-  // Mostra um pulso RGB de 3 segundos ao abrir para confirmar visualmente nos 4 lados do monitor
+  // Mostra pulso RGB de 4 segundos ao abrir para confirmação visual imediata nas 4 bordas
   setTimeout(() => {
     applyRgbState("thinking", true);
     setTimeout(() => {
       if (!rgbOverrideTimer && state.currentRgbState === "thinking") {
         applyRgbState("idle", true);
       }
-    }, 3000);
-  }, 600);
+    }, 4000);
+  }, 700);
 }
 
 function applyRgbState(newState, force = false) {
@@ -153,6 +155,12 @@ function createDashboardWindow() {
 
   dashboardWin.setMenuBarVisibility(false);
   dashboardWin.loadFile(path.join(__dirname, "../src/dashboard.html"));
+  dashboardWin.once("ready-to-show", () => {
+    if (dashboardWin.isMinimized()) dashboardWin.restore();
+    dashboardWin.center();
+    dashboardWin.show();
+    dashboardWin.focus();
+  });
 
   dashboardWin.on("close", (e) => {
     if (!isQuitting) {
