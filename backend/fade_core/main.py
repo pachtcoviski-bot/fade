@@ -214,6 +214,7 @@ async def voice_status():
         "speaker_enrolled": VOICEPRINT_PATH.exists(),
         "wake_phrase": cfg.voice.wake_phrase,
         "confirm_phrase": cfg.voice.confirm_phrase,
+        "require_wake_word": voice_pipeline.require_wake_word if voice_pipeline else True,
         "voice_preset": voice_pipeline.tts.voice_preset if voice_pipeline else cfg.voice.tts.voice_preset,
         "elevenlabs_configured": has_secret("elevenlabs_api_key", env_fallback="ELEVENLABS_API_KEY"),
         "elevenlabs_voice_id": voice_pipeline.tts.elevenlabs_voice_id if voice_pipeline else cfg.voice.tts.elevenlabs_voice_id,
@@ -307,6 +308,14 @@ async def voice_start():
 @app.post("/voice/stop")
 async def voice_stop():
     return await _stop_voice_service()
+
+
+@app.post("/voice/wake-mode")
+async def set_wake_mode(req: ToggleRequest):
+    """enabled=True exige 'fala tu fade'; enabled=False libera conversa contínua (só voz do TK)."""
+    if voice_pipeline:
+        voice_pipeline.require_wake_word = req.enabled
+    return {"require_wake_word": voice_pipeline.require_wake_word if voice_pipeline else req.enabled}
 
 
 class SpeakRequest(BaseModel):

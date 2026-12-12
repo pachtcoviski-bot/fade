@@ -87,8 +87,8 @@ class SpeakerVerifier:
         intra_scores = [float(np.dot(e, avg)) for e in embeddings]
         min_intra = min(intra_scores)
         # Limiar equilibrado para WeSpeaker ResNet34 (frases curtas caem ~0.25-0.35 em relação a clipes de 4s)
-        suggested_threshold = round(max(0.45, min(0.55, min_intra - 0.30)), 2)
-        short_threshold = round(max(0.38, suggested_threshold - 0.08), 2)
+        suggested_threshold = round(max(0.40, min(0.48, min_intra - 0.36)), 2)
+        short_threshold = round(max(0.34, suggested_threshold - 0.07), 2)
 
         self.voiceprint_path.parent.mkdir(parents=True, exist_ok=True)
         np.save(str(self.voiceprint_path), avg.astype(np.float32))

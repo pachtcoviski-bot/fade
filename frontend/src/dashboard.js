@@ -7,6 +7,7 @@ let speakReply = true;
 let privateMode = false;
 let dryRun = false;
 let voiceRunning = false;
+let requireWakeWord = true;
 let streamingEl = null;
 
 const $ = (id) => document.getElementById(id);
@@ -40,7 +41,13 @@ async function refreshStatus() {
     voiceRunning = Boolean(vstat.running);
     $("pill-voice").className = voiceRunning ? "pill ok" : "pill";
     $("btn-voice").className = voiceRunning ? "active" : "";
-    $("btn-voice").textContent = voiceRunning ? '🎙️ Voz Ativa ("fala tu fade")' : '🎙️ Ligar Voz ("fala tu fade")';
+    $("btn-voice").textContent = voiceRunning ? '🎙️ Voz Ativa' : '🎙️ Ligar Voz';
+
+    if (typeof vstat.require_wake_word === "boolean") {
+      requireWakeWord = vstat.require_wake_word;
+      $("btn-wake").className = requireWakeWord ? "" : "active";
+      $("btn-wake").textContent = requireWakeWord ? '🗣️ Modo: "fala tu fade"' : "🗣️ Conversa Contínua (Livre)";
+    }
 
     $("pill-bio").className = vstat.speaker_enrolled ? "pill ok" : "pill warn";
     $("pill-bio").lastElementChild.textContent = vstat.speaker_enrolled ? "Biometria TK OK" : "Cadastrar Voz";
@@ -220,6 +227,15 @@ $("btn-clear-hist").onclick = async () => {
 $("btn-voice").onclick = async () => {
   const endpoint = voiceRunning ? "/voice/stop" : "/voice/start";
   await fetch(`${API}${endpoint}`, { method: "POST" });
+  refreshStatus();
+};
+
+$("btn-wake").onclick = async () => {
+  await fetch(`${API}/voice/wake-mode`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled: !requireWakeWord }),
+  });
   refreshStatus();
 };
 

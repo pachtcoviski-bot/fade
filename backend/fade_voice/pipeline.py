@@ -29,7 +29,7 @@ from .tts import LocalTTS, SentenceSplitter, StreamingSpeechQueue
 SILERO_VAD_PATH = PROJECT_ROOT / "models" / "speaker" / "silero_vad.onnx"
 SAMPLE_RATE = 16000
 FRAME_SAMPLES = 512  # 32 ms @ 16 kHz (exigido pelo Silero VAD)
-ACTIVE_WINDOW_SECONDS = 28.0
+ACTIVE_WINDOW_SECONDS = 60.0
 
 
 class FadeVoicePipeline:
@@ -83,7 +83,8 @@ class FadeVoicePipeline:
         )
 
         self._barge_in_frames = 0
-        self._barge_in_rms_threshold = 0.045  # Evita auto-interrupção por eco leve dos alto-falantes
+        self._barge_in_rms_threshold = 0.14  # Só interrompe com fala firme de perto (ignora eco do fone/caixas)
+        self._was_speaking = False
 
     def _on_tts_audio_level(self, rms: float) -> None:
         """Envia amplitude de voz em tempo real para o lip-sync do avatar 3D via WebSocket."""
@@ -162,6 +163,7 @@ class FadeVoicePipeline:
 
         if self.require_wake_word and not in_active_window and not woke:
             # Em standby: ignora falas que não chamaram "fala tu fade"
+            print(f'[STANDBY] Aguardando "{self.cfg.voice.wake_phrase}" (ouviu: "{text}")')
             await self.hub.set_state(FadeState.IDLE, emotion="neutral")
             return
 
@@ -253,18 +255,27 @@ class FadeVoicePipeline:
                     continue
 
                 # Detecção de interrupção natural (barge-in) enquanto a Fade está falando
-                if self.cfg.voice.barge_in_enabled and self.tts.is_speaking:
-                    rms = float(np.sqrt(np.mean(frame * frame)))
-                    if rms >= self._barge_in_rms_threshold:
-                        self._barge_in_frames += 1
-                        # ~256 ms contínuos de fala firme por cima da Fade -> corta na hora!
-                        if self._barge_in_frames >= 8:
-                            self._barge_in_frames = 0
-                            await self._trigger_barge_in()
-                    else:
-                        self._barge_in_frames = max(0, self._barge_in_frames - 1)
-                    # Ainda alimenta o VAD para não perder o início da frase do TK se houver barge-in
-                    self._vad.accept_waveform(frame)
+                if self.tts.is_speaking:
+                    self._was_speaking = True
+                    if self.cfg.voice.barge_in_enabled:
+                        rms = float(np.sqrt(np.mean(frame * frame)))
+                        if rms >= self._barge_in_rms_threshold:
+                            self._barge_in_frames += 1
+                            # ~384 ms contínuos de fala firme por cima da Fade -> corta na hora!
+                            if self._barge_in_frames >= 12:
+                                self._barge_in_frames = 0
+                                self._vad.reset()
+                                await self._trigger_barge_in()
+                        else:
+                            self._barge_in_frames = max(0, self._barge_in_frames - 1)
+                    # NÃO alimenta o VAD com o eco da própria Fade enquanto ela fala!
+                    continue
+
+                # Limpa qualquer resíduo de eco do VAD assim que a Fade termina de falar
+                if self._was_speaking:
+                    self._was_speaking = False
+                    self._barge_in_frames = 0
+                    self._vad.reset()
                     continue
 
                 self._barge_in_frames = 0
