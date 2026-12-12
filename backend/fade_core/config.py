@@ -31,8 +31,9 @@ class SttConfig(BaseModel):
 
 
 class TtsConfig(BaseModel):
-    engine: str = "kokoro"
-    fallback_engine: str = "piper"
+    engine: str = "edge_hybrid"
+    voice_preset: str = "thalita_23"
+    fallback_engine: str = "kokoro"
     models_dir: str = str(PROJECT_ROOT / "models" / "tts")
 
 

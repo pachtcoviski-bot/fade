@@ -193,13 +193,39 @@ async def emergency_stop():
 @app.get("/voice/status")
 async def voice_status():
     from fade_voice.speaker_id import VOICEPRINT_PATH
+    from fade_voice.tts import VOICE_PRESETS
 
     return {
         "running": bool(voice_task and not voice_task.done()),
         "speaker_enrolled": VOICEPRINT_PATH.exists(),
         "wake_phrase": cfg.voice.wake_phrase,
         "confirm_phrase": cfg.voice.confirm_phrase,
+        "voice_preset": voice_pipeline.tts.voice_preset if voice_pipeline else cfg.voice.tts.voice_preset,
+        "presets": {k: v["label"] for k, v in VOICE_PRESETS.items()},
     }
+
+
+class VoicePresetRequest(BaseModel):
+    preset: str
+
+
+@app.post("/voice/preset")
+async def set_voice_preset(req: VoicePresetRequest):
+    from fade_voice.tts import VOICE_PRESETS
+    import json
+    from .config import DEFAULT_CONFIG_PATH
+
+    if req.preset not in VOICE_PRESETS:
+        raise HTTPException(status_code=400, detail=f"Preset inválido: {req.preset}")
+    cfg.voice.tts.voice_preset = req.preset
+    if voice_pipeline:
+        voice_pipeline.tts.set_voice_preset(req.preset)
+    # Persiste no fade.config.json
+    if DEFAULT_CONFIG_PATH.exists():
+        raw = json.loads(DEFAULT_CONFIG_PATH.read_text(encoding="utf-8"))
+        raw.setdefault("voice", {}).setdefault("tts", {})["voice_preset"] = req.preset
+        DEFAULT_CONFIG_PATH.write_text(json.dumps(raw, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return {"preset": req.preset, "label": VOICE_PRESETS[req.preset]["label"]}
 
 
 @app.post("/voice/start")
@@ -224,7 +250,7 @@ async def voice_speak(req: SpeakRequest):
         return {"spoken": ok}
     from fade_voice.tts import LocalTTS
 
-    tts = LocalTTS()
+    tts = LocalTTS(voice_preset=cfg.voice.tts.voice_preset)
     ok = await tts.speak_async(req.text, lang=req.lang)
     return {"spoken": ok}
 

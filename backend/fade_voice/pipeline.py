@@ -74,8 +74,11 @@ class FadeVoicePipeline:
         print("[VOZ] Carregando STT local (faster-whisper)...")
         self.stt = LocalSTT(cfg.voice.stt, cfg.voice)
 
-        print("[VOZ] Carregando TTS local (Kokoro-82M)...")
-        self.tts = LocalTTS(on_audio_level=self._on_tts_audio_level)
+        print(f"[VOZ] Carregando TTS ({cfg.voice.tts.voice_preset} + fallback offline Kokoro)...")
+        self.tts = LocalTTS(
+            voice_preset=cfg.voice.tts.voice_preset,
+            on_audio_level=self._on_tts_audio_level,
+        )
 
         self._barge_in_frames = 0
         self._barge_in_rms_threshold = 0.045  # Evita auto-interrupção por eco leve dos alto-falantes

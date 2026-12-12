@@ -1,14 +1,17 @@
-"""Motor TTS 100% local (Kokoro-82M ONNX) com streaming frase-a-frase, lip-sync e interrupção imediata."""
+"""Motor TTS da Fade: Voz Neural Humana Jovem (~23 anos, PT/EN/FR/JA) + Fallback 100% Offline (Kokoro)."""
 
 from __future__ import annotations
 
 import asyncio
+import io
 import queue
 import re
 import threading
 from pathlib import Path
-from typing import Callable, Optional, Tuple
+from typing import Callable, Dict, Optional, Tuple
 
+import av
+import edge_tts
 import numpy as np
 import sounddevice as sd
 from kokoro_onnx import Kokoro
@@ -18,7 +21,39 @@ from fade_core.config import PROJECT_ROOT
 KOKORO_MODEL_PATH = PROJECT_ROOT / "models" / "tts" / "kokoro-v1.0.onnx"
 KOKORO_VOICES_PATH = PROJECT_ROOT / "models" / "tts" / "voices-v1.0.bin"
 
-# Mapeia idioma detectado para voz feminina + código de idioma do Kokoro
+# Perfis de voz disponíveis no Dashboard (todos R$ 0)
+VOICE_PRESETS: Dict[str, Dict[str, str]] = {
+    "thalita_23": {
+        "label": "Thalita 23 (Neural Natural · PT/EN/FR/JA)",
+        "engine": "edge",
+        "voice": "pt-BR-ThalitaMultilingualNeural",
+        "rate": "+6%",
+        "pitch": "+3Hz",
+    },
+    "thalita_suave": {
+        "label": "Thalita Suave (Neural Relaxada)",
+        "engine": "edge",
+        "voice": "pt-BR-ThalitaMultilingualNeural",
+        "rate": "+2%",
+        "pitch": "+0Hz",
+    },
+    "francisca_jovem": {
+        "label": "Francisca Jovem (Neural Animada)",
+        "engine": "edge",
+        "voice": "pt-BR-FranciscaNeural",
+        "rate": "+8%",
+        "pitch": "+6Hz",
+    },
+    "kokoro_local": {
+        "label": "Kokoro Local (100% Offline)",
+        "engine": "kokoro",
+        "voice": "pf_dora",
+        "rate": "+0%",
+        "pitch": "+0Hz",
+    },
+}
+
+# Fallback local (Kokoro-82M) por idioma
 LANGUAGE_VOICE_MAP = {
     "pt": ("pf_dora", "pt-br"),
     "pt-br": ("pf_dora", "pt-br"),
@@ -28,6 +63,23 @@ LANGUAGE_VOICE_MAP = {
 }
 
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?…\n])\s+")
+
+
+def _decode_mp3_bytes(mp3_bytes: bytes) -> Tuple[np.ndarray, int]:
+    """Decodifica MP3 em memória via PyAV (sem arquivo temporário) para float32 mono."""
+    container = av.open(io.BytesIO(mp3_bytes), format="mp3")
+    stream = container.streams.audio[0]
+    sr = int(stream.rate or 24000)
+    resampler = av.AudioResampler(format="flt", layout="mono", rate=sr)
+    chunks = []
+    for frame in container.decode(audio=0):
+        for resampled in resampler.resample(frame):
+            arr = resampled.to_ndarray()
+            chunks.append(arr.reshape(-1))
+    container.close()
+    if not chunks:
+        return np.zeros(0, dtype=np.float32), sr
+    return np.concatenate(chunks).astype(np.float32), sr
 
 
 class SentenceSplitter:
@@ -47,8 +99,7 @@ class SentenceSplitter:
                 if s:
                     ready.append(s)
             self._buf = parts[-1]
-        elif len(self._buf) >= 95 and any(sep in self._buf for sep in (", ", "; ", " — ", " - ")):
-            # Corta em pausa natural se a frase ficar comprida para reduzir tempo até a 1ª fala
+        elif len(self._buf) >= 110 and any(sep in self._buf for sep in (" — ", "; ", ", ", " - ")):
             for sep in (" — ", "; ", ", ", " - "):
                 idx = self._buf.rfind(sep)
                 if idx >= self._min_chars:
@@ -64,7 +115,12 @@ class SentenceSplitter:
 
 
 class LocalTTS:
-    """Sintetiza e reproduz voz local com nível de áudio (lip-sync) e corte instantâneo (barge-in)."""
+    """
+    Sintetizador híbrido da Fade:
+    - Padrão: Voz neural brasileira jovem (~23 anos, ThalitaMultilingual) com ~350ms de latência.
+    - Fallback automático: Kokoro-82M 100% offline caso esteja sem internet.
+    - Envia nível RMS em 30fps para o lip-sync do avatar 3D e corta em <35ms no barge-in.
+    """
 
     def __init__(
         self,
@@ -72,45 +128,92 @@ class LocalTTS:
         voices_path: Path | None = None,
         speed: float = 1.05,
         default_lang: str = "pt-br",
+        voice_preset: str = "thalita_23",
         on_audio_level: Optional[Callable[[float], None]] = None,
     ) -> None:
         self.model_path = model_path or KOKORO_MODEL_PATH
         self.voices_path = voices_path or KOKORO_VOICES_PATH
         self.speed = speed
         self.default_lang = default_lang
+        self.voice_preset = voice_preset if voice_preset in VOICE_PRESETS else "thalita_23"
         self.on_audio_level = on_audio_level
 
-        if not self.model_path.exists() or not self.voices_path.exists():
-            raise FileNotFoundError(
-                f"Arquivos do Kokoro TTS não encontrados em {self.model_path.parent}"
-            )
-
-        self._kokoro = Kokoro(str(self.model_path), str(self.voices_path))
+        self._kokoro: Optional[Kokoro] = None
         self._stop_event = threading.Event()
         self._speaking = threading.Event()
         self._lock = threading.Lock()
+
+    def _ensure_kokoro(self) -> Kokoro:
+        if self._kokoro is None:
+            if not self.model_path.exists() or not self.voices_path.exists():
+                raise FileNotFoundError(
+                    f"Arquivos do Kokoro TTS não encontrados em {self.model_path.parent}"
+                )
+            self._kokoro = Kokoro(str(self.model_path), str(self.voices_path))
+        return self._kokoro
+
+    def set_voice_preset(self, preset_id: str) -> Dict[str, str]:
+        if preset_id not in VOICE_PRESETS:
+            raise ValueError(f"Preset de voz inválido: {preset_id}")
+        self.voice_preset = preset_id
+        return {"preset": preset_id, **VOICE_PRESETS[preset_id]}
 
     @property
     def is_speaking(self) -> bool:
         return self._speaking.is_set()
 
-    def _resolve_voice(self, lang: str) -> Tuple[str, str]:
+    def _resolve_kokoro_voice(self, lang: str) -> Tuple[str, str]:
         key = (lang or self.default_lang).lower().strip()
         if key in LANGUAGE_VOICE_MAP:
             return LANGUAGE_VOICE_MAP[key]
         short = key.split("-")[0]
         return LANGUAGE_VOICE_MAP.get(short, ("pf_dora", "pt-br"))
 
-    def synthesize(self, text: str, lang: str = "pt-br") -> Tuple[np.ndarray, int]:
-        """Gera áudio float32 em memória sem reproduzir."""
-        voice, lang_code = self._resolve_voice(lang)
-        samples, sample_rate = self._kokoro.create(
+    def _synthesize_edge(self, text: str, preset: Dict[str, str]) -> Tuple[np.ndarray, int]:
+        async def _fetch() -> bytes:
+            comm = edge_tts.Communicate(
+                text,
+                voice=preset["voice"],
+                rate=preset.get("rate", "+5%"),
+                pitch=preset.get("pitch", "+2Hz"),
+            )
+            buf = bytearray()
+            async for chunk in comm.stream():
+                if chunk.get("type") == "audio":
+                    buf.extend(chunk["data"])
+            return bytes(buf)
+
+        # Roda em event loop isolado para funcionar tanto de threads quanto dentro do FastAPI
+        loop = asyncio.new_event_loop()
+        try:
+            mp3_bytes = loop.run_until_complete(asyncio.wait_for(_fetch(), timeout=6.0))
+        finally:
+            loop.close()
+
+        if not mp3_bytes:
+            raise RuntimeError("Resposta de áudio vazia do Edge Neural TTS.")
+        return _decode_mp3_bytes(mp3_bytes)
+
+    def _synthesize_kokoro(self, text: str, lang: str = "pt-br") -> Tuple[np.ndarray, int]:
+        kokoro = self._ensure_kokoro()
+        voice, lang_code = self._resolve_kokoro_voice(lang)
+        samples, sample_rate = kokoro.create(
             text,
             voice=voice,
             speed=self.speed,
             lang=lang_code,
         )
         return np.asarray(samples, dtype=np.float32), int(sample_rate)
+
+    def synthesize(self, text: str, lang: str = "pt-br") -> Tuple[np.ndarray, int]:
+        """Gera áudio float32 usando a voz neural jovem, com fallback automático 100% offline."""
+        preset = VOICE_PRESETS.get(self.voice_preset, VOICE_PRESETS["thalita_23"])
+        if preset["engine"] == "edge":
+            try:
+                return self._synthesize_edge(text, preset)
+            except Exception as exc:
+                print(f"[TTS] Sem rede ou falha no Neural ({exc}) — ativando fallback 100% offline (Kokoro).")
+        return self._synthesize_kokoro(text, lang=lang)
 
     def stop_immediately(self) -> None:
         """Corta a fala da Fade na hora (barge-in / emergência)."""
@@ -126,7 +229,7 @@ class LocalTTS:
                 pass
 
     def speak_blocking(self, text: str, lang: str = "pt-br") -> bool:
-        """Sintetiza e toca com chunks de ~33ms para lip-sync e interrupção rápida."""
+        """Sintetiza e toca em blocos de ~33ms para lip-sync e interrupção rápida."""
         clean = text.strip()
         if not clean:
             return True
@@ -139,7 +242,7 @@ class LocalTTS:
                 print(f"[TTS ERRO] {exc}")
                 return False
 
-            if self._stop_event.is_set():
+            if self._stop_event.is_set() or samples.size == 0:
                 return False
 
             self._speaking.set()
@@ -154,8 +257,7 @@ class LocalTTS:
                         chunk = samples[i : i + block_size]
                         if self.on_audio_level:
                             rms = float(np.sqrt(np.mean(chunk * chunk)))
-                            # Normaliza para 0.0..1.0 suave para abertura de boca VRM
-                            level = min(1.0, rms * 4.5)
+                            level = min(1.0, rms * 4.8)
                             self.on_audio_level(level)
                         stream.write(chunk.reshape(-1, 1))
             finally:

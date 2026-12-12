@@ -28,8 +28,9 @@
       "models_dir": "E:\\fade\\models\\stt"
     },
     "tts": {
-      "engine": "kokoro",
-      "fallback_engine": "piper",
+      "engine": "edge_hybrid",
+      "voice_preset": "thalita_23",
+      "fallback_engine": "kokoro",
       "models_dir": "E:\\fade\\models\\tts"
     }
   },

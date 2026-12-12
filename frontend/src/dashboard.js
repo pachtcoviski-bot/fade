@@ -45,6 +45,10 @@ async function refreshStatus() {
     $("pill-bio").className = vstat.speaker_enrolled ? "pill ok" : "pill warn";
     $("pill-bio").lastElementChild.textContent = vstat.speaker_enrolled ? "Biometria TK OK" : "Cadastrar Voz";
 
+    if (vstat.voice_preset && $("voice-preset")) {
+      $("voice-preset").value = vstat.voice_preset;
+    }
+
     privateMode = Boolean(health.state.private_mode);
     dryRun = Boolean(health.state.dry_run);
     $("btn-private").className = privateMode ? "active" : "";
@@ -245,6 +249,26 @@ $("btn-dryrun").onclick = async () => {
 
 $("btn-stop").onclick = async () => {
   await fetch(`${API}/emergency-stop`, { method: "POST" });
+};
+
+$("voice-preset").onchange = async () => {
+  const preset = $("voice-preset").value;
+  await fetch(`${API}/voice/preset`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ preset }),
+  });
+};
+
+$("btn-test-voice").onclick = async () => {
+  await fetch(`${API}/voice/speak`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      text: "E aí, TK! Agora sim, mano, voz nova calibrada na moral. Que que cê achou dessa vibe?",
+      lang: "pt-br",
+    }),
+  });
 };
 
 $("btn-add-mem").onclick = async () => {
